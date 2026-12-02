@@ -1,0 +1,128 @@
+SOBIO BUDGET PLANNER — REVAMP REQUIREMENTS
+TOPIC 03: TRANSACTION MANAGEMENT AND AUTOMATION
+Status: Agreed functional decisions; implementation details remain open
+Date: 2026-11-21
+
+PURPOSE
+Make transaction entry, review, correction, and reporting easy while positioning Sobio as a household FINANCIAL PLANNER rather than a bank-account ledger, credit-card payment manager, or accounting/reconciliation system.
+
+CORE PRODUCT BOUNDARY (CONFIRMED)
+- Sobio tracks household income, expenses, category budgets, and actual savings contributions for planning and month-end performance reporting.
+- Debit accounts and credit cards serve as PAYMENT METHOD LABELS for expenses and reports, not as balance-bearing financial ledgers.
+- Assume credit-card purchases are paid in full for budgeting purposes. Record the PURCHASE as spending in its purchase month; do not record its later bill payment.
+- Do NOT track bank or credit-card balances, statement closing dates, payment deadlines, credit-card settlements, inter-account transfers, source-to-destination bank movements, or account reconciliations.
+- Savings destinations represent savings accounts or goals for recording contributions; they do not require bank-balance tracking.
+- A payment method's debit/credit classification comes from its configuration; the user does not enter this classification redundantly on each expense.
+- The primary financial results are category-level spending vs category budgets, spending by payment method (and debit vs credit), category overages, and the overall monthly budget surplus/deficit, alongside planned vs actual savings.
+
+CONFIRMED DECISIONS
+
+1. TRANSACTION ENTRY CHANNELS
+- Provide manual entry, standardized CSV import, and AI-assisted natural-language entry. Do not connect to a bank feed.
+- All three channels must ultimately produce the same underlying kinds of records and consistent budget/report calculations.
+- AI-prepared transactions ALWAYS require an editable preview and explicit confirmation before saving (Topic 01). Merchant-to-category memory requires a separate explicit opt-in.
+
+2. CSV IMPORT: BATCH REVIEW AND CONFIRMATION
+- Use a predefined CSV schema. Support expenses, income, savings contributions, refunds, and reimbursements with appropriate transaction-type fields; do not include bank transfers or credit-card payments as planned transaction types.
+- Validate mandatory fields, dates, amounts, payment methods, transaction types, category assignments where applicable, and savings destinations where applicable.
+- Show an editable preview for all rows; allow the user to include/exclude individual rows and resolve errors.
+- Flag suspected duplicates and exclude them from the selected import batch by default, with explicit per-row override.
+- The user can explicitly confirm the whole reviewed batch ONCE, rather than approving each valid row separately.
+- Treat the approved batch as one atomic database operation so a failure cannot silently leave a partially saved import.
+- Track import identity and show imported, skipped, and rejected counts. Exact CSV headers and data conventions are engineering/UX details not yet approved.
+
+3. MANUAL QUICK ADD
+- Keep Quick Add minimal and mobile-friendly; retain detailed entry for more complex operations.
+- REQUIRED: amount, spending category, and one combined 'Paid with' field listing the household's configured debit accounts and credit cards.
+- Amount, category, and 'Paid with' begin EMPTY, not prefilled from recent values or permanent preferences.
+- Date defaults to TODAY but can be changed.
+- Merchant, subcategory, and notes are optional.
+- 'Paid with' determines debit vs credit automatically; never require an extra payment-type selection.
+- Do not save until required fields are valid and the user submits the transaction.
+- Detailed entry supports income, savings contributions, refunds, reimbursements, and split expenses with type-specific required fields.
+
+4. EDITING, VOIDING, AND AUDIT HISTORY
+- Allow correction and voiding of transactions in OPEN months.
+- Also permit corrections and voids in CLOSED months without requiring the user to reopen the month.
+- Preserve a complete audit trail of prior/current values, who changed the record, when, and why; a voided transaction remains auditable but is excluded from financial calculations.
+- Recalculate affected category totals, savings metrics, overall monthly results, and later months' dependent budget calculations as appropriate.
+- Preserve original budget plans and month-end decisions. If a correction invalidates a previous close-month decision, flag it for explicit review; never silently rewrite the historical decision.
+- 'Recalculate financial reports' means PLANNING AND BUDGET REPORTS, NOT bank-account balances (which Sobio does not track).
+
+5. SPLIT TRANSACTIONS
+- Allow a single purchase to be divided among multiple spending categories.
+- All split amounts must sum EXACTLY to the transaction's total; keep one expense/payment-method record with multiple category allocations.
+- Update each category's spending from its portion. Never count the total payment multiple times.
+- Support splits during manual entry, AI transaction preview, and CSV import review; the exact CSV representation of splits is not yet specified.
+- Permit audited split changes and link refunds/reimbursements to appropriate original allocations when relevant.
+
+6. DUPLICATE DETECTION
+- Detect potential duplicates across manual entry, AI-assisted entry, and CSV imports, using payment method, amount, date, merchant/description, and any other reliable identifiers available.
+- Duplicate matches are WARNINGS, NOT absolute prohibitions; legitimate identical purchases must be possible.
+- Exclude suspected CSV duplicates by default and allow explicit user override to include them.
+- In manual and AI-assisted workflows, warn before save and require an explicit decision to proceed if a suspected duplicate is found.
+- Never silently delete an existing transaction as part of duplicate detection.
+- Record CSV import identity to help recognize reimports, without making same-file import a substitute for row-level duplicate review.
+
+7. RECURRING INCOME AND EXPENSES
+- Each recurring rule may be configured independently as AUTOMATIC or REQUIRING CONFIRMATION.
+- Automatic: create the scheduled income/expense record on its scheduled date, marked as system-generated/unverified by a bank.
+- Confirmation-required: prepare a pending item; do not include it in actual results until a user confirms it.
+- Allow changes to amount, schedule/frequency, category, payment method where applicable, and confirmation mode.
+- Keep recurring rules separate from generated transactions; changing a rule must not silently rewrite historical transactions.
+- Check generated items for duplicates against user entry and CSV imports.
+- Exact scheduler reliability, idempotency, missed-date behavior, and exception handling require implementation design.
+
+8. REFUNDS
+- Record a refund as a NEGATIVE EXPENSE in the MONTH IT IS RECEIVED, linked to the original purchase; never as ordinary earned income.
+- Preserve the original purchase and its month unchanged.
+- Support partial refunds and allocate refunds to original category splits appropriately.
+- Record the payment method receiving the refund for reporting metadata; do not maintain that method's balance.
+- Distinguish a true refund (new financial event) from a historical correction or void (change to a past entry).
+
+9. REIMBURSEMENTS
+- Record a reimbursement as a NEGATIVE EXPENSE in the MONTH IT IS RECEIVED, linked to the original expense; not as household earned income.
+- Reimbursements and merchant refunds have distinct transaction classifications, even though both reduce net spending.
+- Support partial reimbursements and appropriate category/split attribution.
+- Record the payment method if useful/known in the approved data-entry design; do not require an internal transfer or reconcile balances.
+
+10. SAVINGS CONTRIBUTIONS (FINAL TOPIC 03 DECISION)
+- REQUIRE: amount, date, and destination savings account OR savings goal.
+- Do NOT require a source bank account.
+- Do NOT maintain balances for source accounts, payment methods, or savings accounts as part of the financial planning application.
+- Count a contribution in ACTUAL SAVINGS only when the user confirms it actually occurred; do not infer one from a savings target.
+- At month-end, selecting 'Allocate unused budget to savings' requires recording the actual, explicitly confirmed savings contribution; merely earmarking funds is not sufficient (Topic 02).
+- A savings contribution is NOT a consumption expense and must not reduce category spending again.
+- Sobio cannot independently verify an external savings deposit because banking synchronization and reconciliation are out of scope.
+
+11. MONTH-END REPORTING EMPHASIS
+- Show total expense amounts per category, original category budget, any manual adjustments, final category spending, and exceeded/unused budgets.
+- Show expense totals per selected debit account and per credit card, plus aggregated debit vs credit spending.
+- Show spending budget available after planned savings, actual expenses, resulting overall positive/negative budget variance, and planned vs actual savings contributions.
+- Analyze category overspending, original allocations, user-approved reallocations, carryovers, and resulting month-end decisions.
+- Report expenses in their PURCHASE month regardless of credit-card payment/statement timing.
+- Show income and expenses as planning records rather than claiming to reconcile with real financial balances.
+
+IMPACT ON PREVIOUS TOPICS — SUPERSEDING CLARIFICATIONS
+- Topic 01: 'Accounts' used in transaction intake and portable backups mean payment method definitions and savings destination/goal records, NOT bank-account balance histories.
+- Topic 02: All earlier requirements to identify a SOURCE bank account for a savings allocation or to update/recalculate bank or credit-card balances are REPLACED by amount/date/destination/explicit confirmation only.
+- Topic 02: The financial effect of overspending is shown in budget variances and planned-vs-actual savings. Do not claim Sobio knows the user's actual cash-on-hand, card liability, or account balance.
+- Topic 02: Category rollover and budget reallocations are planning adjustments; savings allocation requires explicit attestation and recording of an actual contribution, not a transfer ledger.
+- Credit-card payments and movements among household accounts are OUT OF SCOPE, not merely hidden UI elements.
+
+OPEN IMPLEMENTATION DETAILS — NOT YET APPROVED
+- Precise CSV columns, signed-amount conventions, transaction-type names, and split-row representation.
+- Duplicate matching scores, tolerated date difference, repeated-merchant edge cases, and exception UX.
+- Whether income Quick Add receives a distinct simplified form; localization and multi-currency choices.
+- Recurring schedule triggers and idempotency in hosted production environment.
+- Exact audit log retention and closed-month recalculation rules when prior rollover decisions are affected.
+- How negative expenses appear in dashboards, category reports, and rollover decisions in refund-heavy months.
+- Month-end math for income fluctuations and savings deviations without real bank-balance reconciliation.
+- Historical migration of old bank/savings/transfer/billing records into the new non-ledger model.
+- Actual account balances, debt tracking, credit-card payment tracking, inter-account transfers, and bank matching are EXCLUDED, not future implementation tasks unless separately reconsidered.
+
+IMPLEMENTATION PRINCIPLES
+- Apply household-level access controls and preserve transaction histories.
+- Do not create duplicate expenses from category splits, credit-card payments, or imports.
+- Enforce confirmation for user-entered edits and AI-prepared records as described in Topics 01 and 03.
+- DO NOT CHANGE THE GITHUB REPOSITORY until the user's topic documents have been combined into an implementation plan and the user authorizes implementation.

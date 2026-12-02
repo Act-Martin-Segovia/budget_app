@@ -1,0 +1,186 @@
+SOBIO BUDGET PLANNER
+TOPIC 05 — SPENDING ALERTS & AI INSIGHTS (V1)
+CONFIRMED REQUIREMENTS
+Date: 2026-11-21
+Status: Finalized for V1 planning. No GitHub code modified.
+
+====================================================================
+1. PURPOSE AND SCOPE
+====================================================================
+Keep V1 simple. Topic 5 covers ONLY:
+  (1) Rule-based spending alerts.
+  (2) AI-generated insights in the end-of-month report.
+  (3) Other AI financial analysis only when explicitly requested
+      by a user in the assistant chat.
+
+Do not add unsolicited AI insights, daily AI summaries, proactive AI
+coaching, AI-written push notifications, or autonomous financial edits.
+Other previously agreed features (e.g. backup reminder) belong to
+other topics and are not canceled by this scope limitation.
+
+====================================================================
+2. THE EIGHT CONFIRMED DECISIONS
+====================================================================
+1. ALERT TARGETS: OPTION B
+   Monitor individual category budgets AND the overall monthly
+   income-based spending allowance.
+
+2. ALERT CHANNELS: OPTION B
+   Show alerts inside Sobio and offer optional mobile/PWA push
+   notifications to users who enable them.
+
+3. ALERT TIMING: OPTION A
+   Evaluate and show alerts as soon as a confirmed transaction or
+   another relevant saved change crosses a threshold.
+
+4. ALERT REPETITION: OPTION A
+   At most one alert per threshold, per category (or overall
+   allowance), per household, per calendar month. No weekly repeats.
+
+5. HOUSEHOLD MEMBERS: OPTION B
+   All authorized household members see in-app alerts. Each member
+   chooses independently whether to receive phone notifications.
+
+6. AUTOMATIC AI DATA: OPTION A
+   AI month-end insights receive financial SUMMARY data only:
+   spending and budget totals, savings totals, monthly adjustments,
+   payment-method totals, and historical aggregate comparisons.
+   Do not send raw transactions, merchants, or transaction notes.
+
+7. AI INSIGHT FORMAT: OPTION A
+   Approximately three to five concise, factual observations and
+   practical recommendations, not a long narrative.
+
+8. AI GENERATION: OPTION A
+   Generate the narrative once when closing a month; save it with
+   the monthly report; allow the user to regenerate it manually.
+   Never automatically regenerate after historical corrections.
+
+====================================================================
+3. SPENDING ALERT RULES
+====================================================================
+Thresholds already agreed in Topic 4:
+  - AMBER: category/overall spending reaches 80% of its allowance.
+  - RED: spending exceeds 100% of its allowance.
+  - At exactly 100%, the budget is fully used but not exceeded.
+
+The same 80% / over-100% logic applies separately to each category
+and to the entire household's monthly spending allowance.
+
+Calculate all ratios in Sobio's deterministic backend:
+  - Category: monthly NET spending for the category divided by its
+    current adjusted budget (including approved allocations).
+  - Overall: monthly NET expenses divided by the income-based
+    spending allowance (planned income, including extra income,
+    less planned savings, with approved carryovers reconciled
+    without double-counting).
+  - Refunds and reimbursements reduce spending in the month received.
+    Split purchases count once overall but in their assigned category
+    portions. Credit purchases count in the purchase month.
+  - If a budget is zero, positive spending is already over budget;
+    avoid invalid percentage calculations.
+
+Check immediately after successfully saving a relevant manual entry,
+confirmed AI entry, CSV batch, automatic recurring expense, refund,
+reimbursement, correction, or budget adjustment. Draft/pending
+transactions do not count. Make alerts idempotent: moving above and
+below a threshold repeatedly must not resend an already issued alert.
+If a single expense skips directly from below 80% to over 100%, show
+the RED condition prominently without sending two distracting pushes.
+
+Alert content should state the category (or overall budget), month,
+current amount, allowance, and exceeded/remaining amount. The Home
+screen, Budgets screen, and in-app notification bell/inbox link to
+the relevant details. An alert never automatically changes budgets.
+
+Phone notifications are OPTIONAL and subject to each user's consent,
+device/browser support, and PWA permissions. If push is unavailable,
+the same alert remains accessible inside Sobio. A household shares
+one underlying alert event; per-user push settings remain separate.
+Closed-month corrections update reports but do not generate new
+retrospective push alerts for that closed month.
+
+====================================================================
+4. AI INSIGHTS IN THE END-OF-MONTH REPORT
+====================================================================
+Timing: After the user completes the month-end review (overspending,
+manual reallocations, category reset/carryover/savings decisions,
+confirmed actual savings contributions, uncovered deficit) and
+confirms closing the month, generate a single AI insights section.
+Save it and show that saved narrative on future report visits.
+
+Permitted automatic AI inputs, all computed by Sobio:
+  - Overall budget result; income-based spending allowance; net spend.
+  - Category original/adjusted budgets, actual spending, variances.
+  - Budget adjustments, extra income and its allocation summaries.
+  - Planned savings versus confirmed actual savings contributions.
+  - Total monthly expenses by debit account and by credit card.
+  - Completed-prior-month aggregates for historical comparisons.
+
+Do not supply raw transaction records, merchant details, notes,
+account credentials, or other households' information to the model.
+AI provides interpretation, NOT the calculations. It must not invent
+explanations or claim a causal relationship without evidence.
+
+Output: three to five brief, useful findings about topics such as
+  - Whether the household was under/over its spending allowance.
+  - The most important category budget deviations.
+  - Whether actual savings met planned savings.
+  - Meaningful trends compared with completed months (if available).
+  - A practical suggestion for the next month.
+
+A positive spending result does not imply the savings goal was met.
+Credit-card monthly purchases are NOT bank-verified statement balances
+or exact bill amounts due. End-of-month PDF exports can include the
+saved AI narrative; CSV exports contain structured financial figures.
+
+Historical corrections recalculate underlying figures and flag an
+older saved narrative as potentially outdated. Only an explicit
+'Regenerate insights' action refreshes it; do not refresh in the
+background. If the AI service fails, the month can still close and
+show correct deterministic financial reports; offer a retry later.
+
+====================================================================
+5. AI CHAT: USER INITIATIVE ONLY
+====================================================================
+The assistant can answer authorized household questions about
+spending, categories, budgets, savings, or trends ONLY when users
+ask in chat. It does not send unsolicited insight messages or
+AI-generated pushes outside the end-of-month report.
+
+Existing Topic 1 safeguards continue: editable preview and user
+confirmation before saving an AI-created transaction; separate
+consent before remembering merchant categorization preferences;
+strict isolation between households.
+
+====================================================================
+6. EXAMPLE V1 HAPPY PATH
+====================================================================
+  1. Groceries has a $1,000 adjusted monthly budget.
+  2. Confirmed spending reaches $820: an 80% Groceries alert appears
+     in Sobio and is pushed only to subscribed household members.
+  3. Spending reaches $1,050: one RED over-budget alert appears.
+     Further spending does not repeat that month's same alert.
+  4. Separately, household spending reaches 80% of its overall
+     income-based allowance: one overall spending alert appears.
+  5. At month-end, the user completes the agreed review and closes
+     the month. Sobio saves its calculated financial report and
+     the AI's 3–5 concise insights.
+  6. The saved narrative remains available. The user may explicitly
+     regenerate it later, or ask a new question in AI chat.
+
+====================================================================
+7. IMPLEMENTATION GUARDRAILS (NOT ADDITIONAL FEATURE REQUESTS)
+====================================================================
+  - Deduplicate alerts by household + month + budget + threshold.
+  - Generate alerts only after confirmed database changes commit.
+  - Calculate money and threshold percentages outside the LLM.
+  - Keep AI model credentials on the backend and send only authorized,
+    minimal summary data.
+  - Verify boundary cases: 80%, 100%, >100%, zero budget, refunds,
+    re-crossings, duplicate CSVs, closed-month edits, and AI outages.
+  - Preserve Topics 1–4 decisions: no bank sync, no transfer ledger,
+    no bank balances, no credit-card payment tracking, no AI autosave;
+    spending reports, savings, monthly closing and exports as agreed.
+
+END OF TOPIC 05

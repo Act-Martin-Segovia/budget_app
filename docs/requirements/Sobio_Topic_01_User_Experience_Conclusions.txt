@@ -1,0 +1,77 @@
+SOBIO BUDGET PLANNER — REVAMP REQUIREMENTS
+TOPIC 01: USER EXPERIENCE, ACCESS, AI ENTRY, HOUSEHOLDS, AND BACKUP
+Status: Agreed direction; reconciled with Topic 03 non-ledger model; detailed designs for categories and some alerts to be handled separately
+Date: 2026-11-21
+
+PURPOSE
+Change Sobio from a browser-heavy, ex-post expense logging tool to a convenient, mobile-first household budgeting tool that makes transaction recording easier and helps users see how much budget remains.
+
+CONFIRMED DECISIONS
+
+1. ACCESS AND APPLICATION EXPERIENCE
+- Design Sobio as a mobile-first Progressive Web App (PWA), accessible on mobile and desktop.
+- The app should be installable on a phone's Home Screen and optimized for everyday mobile use.
+- Retain an accessible manual transaction-entry interface, designed for quick entry.
+- Provide a more proactive budget experience rather than requiring users to visit the dashboard only after spending.
+
+2. TRANSACTION INGESTION
+- DO NOT connect bank accounts or credit cards to Sobio via a banking aggregation service.
+- Transactions must be entered manually, imported from CSV files using predefined fields, or prepared through an AI assistant.
+- Any CSV importer should validate its expected format and avoid duplicate transactions; detailed mapping and duplicate handling remain to be specified.
+
+3. AI ASSISTANT
+- Provide an AI assistant accessible through a floating icon in the bottom-right corner of the app.
+- Users can describe a transaction in plain language, such as: 'I spent 348 dollars at Walmart today with my RBC debit card.'
+- The assistant should extract the relevant transaction fields, suggest a category and account, and display an editable transaction preview in the preferred second-demo style.
+- EVERY AI-PREPARED TRANSACTION MUST REQUIRE EXPLICIT USER CONFIRMATION BEFORE SAVING. No automatic saving, including for familiar merchants.
+- Users must be able to correct the proposed category before saving.
+- To remember a merchant/category preference for future suggestions, the assistant must ALWAYS ASK FOR EXPLICIT USER CONFIRMATION. Never learn a permanent merchant rule silently from a correction.
+- Merchant rules must remain overridable (e.g., Walmart purchases may not all be groceries).
+- The AI assistant should also answer questions about spending and remaining budgets, backed by the application's actual records.
+- The app's own backend, not the model directly, must validate and execute database writes.
+- OpenAI API integration is the preferred approach; the user's ChatGPT subscription does not itself cover API usage. Store API credentials only server-side and control usage/costs.
+
+4. USERS AND HOUSEHOLDS
+- Support distinct personal logins within a shared household budget.
+- Support multiple completely independent households (e.g., the user's household and a brother's household).
+- Households must not be able to read or change each other's accounts, transactions, settings, or backups.
+- Use household-scoped authorization throughout backend and database operations.
+
+5. BUDGETING AND REPORTING DIRECTION
+- Replace Fixed/Variable/Savings as the primary user-facing budgeting categories with flexible, practical spending categories such as Groceries, Car Expenses, Restaurants, and discretionary personal spending.
+- Keep transaction type (income, expense, refund, reimbursement, confirmed savings contribution) separate from the user-facing category. Inter-account transfers and bank/credit-card balance tracking are excluded by Topic 03.
+- Detailed category management and budgeting calculations will be decided in a separate topic.
+- Prioritize a dashboard showing remaining budget before a purchase; exact widgets and threshold rules can be finalized later.
+
+6. DATABASE AND HOSTING
+- Preferred initial database: PostgreSQL via Supabase, beginning with its free plan if the operational limitations are acceptable.
+- One centrally hosted database can serve multiple households with isolation and access controls (e.g., PostgreSQL row-level security and backend authorization).
+- Keep existing financial logic where practicable; expect a migration away from local per-user SQLite databases for the new shared application.
+- Avoid AWS infrastructure unless a later need justifies it; aim for minimal initial recurring cost.
+
+7. BACKUPS AND RECOVERY — CONFIRMED
+- Keep a manual Download Backup action and an Upload/Restore Backup action.
+- A backup must be a portable representation of a single household's financial data, including payment method definitions, savings destinations/goals, transactions, category definitions, budgets, and settings. No bank-balance ledger is required.
+- PostgreSQL/Supabase backups will not be a direct copy of the current SQLite file. Define a household-scoped portable backup format (format/encryption/versioning to be designed).
+- Provide an import path for backup files from the existing SQLite-based Sobio app.
+- Restoring must validate the file, show the intended changes, require explicit user confirmation, and affect ONLY the authorized household.
+- Display the most recent successful user-initiated backup date/status where reliably observable.
+- Notify users EVERY FIVE DAYS to download a backup. Tapping the notification should open Backup & Restore.
+- Backup reminders should be scheduled independently of the Supabase database, so the scheduler is not halted solely because a free-tier database pauses. Notifications still depend on delivery/permission/network conditions.
+- Also show an overdue-backup reminder when the user opens the app.
+- Pausing on Supabase Free does not ordinarily mean immediate deletion; nonetheless backups are valuable for deletions, migration and loss of provider access.
+- EXPLICITLY EXCLUDED: NO AUTOMATED OFF-SITE BACKUPS. The user has rejected this additional safeguard. Do not implement or include it as an agreed future requirement without reconsideration and explicit approval.
+
+OPEN IMPLEMENTATION DETAILS (NOT YET AGREED)
+- Specific frontend PWA framework, Python API hosting provider, and notification provider.
+- Exact CSV field schema and import error/duplicate workflow.
+- Exact AI model choice and prompts/function schemas; budget and spending alerts still require detailed thresholds.
+- Recovery flow in the event the entire hosted service is unavailable; restoring through the application requires it to be operational.
+- Backup file encryption, format, compatibility, whether backups are one-per-household, reminder recipient selection, and how backup completion is confirmed.
+- Detailed spending categories and rules, considered a distinct upcoming topic.
+
+IMPLEMENTATION PRINCIPLES
+- Do not edit the existing GitHub repository until the topic documents are consolidated into an implementation plan.
+- Preserve existing financial data and validate all migrations with tests.
+- Require user approval for financial writes initiated through AI and for backup restores.
+- Do not add automatic off-site backups to the roadmap.

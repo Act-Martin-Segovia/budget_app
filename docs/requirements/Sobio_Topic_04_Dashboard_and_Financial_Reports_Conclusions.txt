@@ -1,0 +1,155 @@
+SOBIO BUDGET PLANNER — REVAMP REQUIREMENTS
+TOPIC 04: DASHBOARD, BUDGET SCREENS, MONTHLY REPORTS, AND TRENDS
+Status: CONFIRMED USER DECISIONS for Topic 04; detailed implementation issues and unapproved visual choices are identified separately
+Date: 2026-11-21
+Related artifacts: Sobio_Topic_04_Design_Proposal_and_Happy_Paths.md; Sobio_Topic_04_Interactive_Prototype.html
+No GitHub source code has been modified as part of this design exercise.
+
+PURPOSE AND DESIGN PRINCIPLES
+Sobio is a household financial PLANNER, NOT a banking ledger. Its UI must answer:
+  - How much remains of this month's planned spending allowance?
+  - Which spending categories are at risk or over budget?
+  - How did the household perform against its spending and savings plans?
+  - How much was charged to each debit payment label or credit card in a given calendar month?
+Keep the current Sobio visual identity (dark navy/slate, amber/gold accents, positive green, negative red) while simplifying the mobile-first experience. Monetary amounts and clear labels should take priority over dense desktop-style panels. Existing UI is Streamlit; the redesign is a mobile-first PWA per Topic 01.
+
+CONFIRMED TOPIC 04 DECISIONS
+
+01. HOME SCREEN: PRIMARY METRIC
+- The prominent Home-screen metric is INCOME-BASED REMAINING MONTHLY SPENDING BUDGET, not the total of remaining category allowances.
+- Baseline calculation:
+    Total planned monthly income (including user-entered one-off income)
+    MINUS planned savings
+    MINUS actual net household expenses recognized for that calendar month
+    = remaining planned spending budget.
+- Recognize approved prior-month category carryovers separately and never double-count previously allocated funds. The precise funding/rollover arithmetic is still an implementation issue.
+- This figure represents a PLANNING ALLOWANCE, not verified cash, a bank balance, or an amount available in a credit-card statement.
+- Show individual category budgets as an independent breakdown; editing one category's allocation must not artificially increase the overall spending capacity.
+- The Home layout should foreground remaining budget and spending progress, then show key planning figures and actionable category warnings.
+
+02. INCOME: PLANNED IS ASSUMED REALIZED
+- Use the household's configured planned monthly income as realized income for budget calculations; do not track income received-to-date or require bank-deposit verification.
+- REMOVE 'Income Received' and 'Income Variance to Date' cards from Home, as they introduce confusion and do not fit the planner model.
+- No payment-receipt tracking is required for ordinary recurring salary/income in the planner's reporting model.
+- Permit user-entered ONE-OFF additional income (e.g. bonuses or freelance income), without receipt tracking.
+- One-off income is not made recurring automatically.
+- This newer decision qualifies an older Topic 03 suggestion about confirmation-required recurring income: a recurring income rule may exist for planning, but monthly budget results MUST NOT depend on a salary receipt confirmation. The precise recurring-income UI should be reconciled during implementation planning, without adding income receipt tracking back into the product.
+
+03. ADDITIONAL INCOME MUST BE EXPLICITLY ALLOCATED
+- On recording one-off additional income, ask the user to distribute that amount across one or more existing spending categories and/or planned savings.
+- The UI must support splitting a single extra-income amount among multiple category budgets and savings.
+- Do not silently assign all extra income to general spending capacity.
+- The example confirmed through discussion: $500 bonus allocated as $200 to Groceries and $300 to Savings:
+    monthly income increases $500;
+    adjusted Groceries budget increases $200;
+    planned savings increases $300;
+    overall planned spending capacity increases $200, not $500.
+- Savings allocations from additional income INCREASE PLANNED SAVINGS ONLY. A REAL savings contribution is recorded separately after the user confirms it actually occurred, with amount, date and savings destination/goal (Topic 03).
+- Preserve the original category budget, the specific source of the adjustment (additional income), and the resulting effective budget for review and reporting.
+- Do not confuse this with MONTH-END 'allocate unused category budget to savings', which requires a real, explicitly confirmed savings contribution (Topic 02).
+
+04. HOME SCREEN: CATEGORIES NEEDING ATTENTION
+- Show the categories most in need of attention, with a shortcut to the complete Budgets screen; do not list every category on Home by default.
+- Use SIMPLE budget-consumption thresholds, not spending pace, as the main Home warning mechanism:
+    80% through 100% of the effective category budget: AMBER / near or at limit;
+    over 100%: RED / over budget;
+    below 80%: no warning by this rule.
+- Show numerical amounts and accessible status text, not color alone. AI may analyze pacing separately, but it is not a condition for the agreed simple Home warning rule.
+
+05. BUDGETS SCREEN: CATEGORY-LEVEL DETAIL
+- Provide a dedicated Budgets screen for all household-defined fixed-dollar spending categories.
+- Each category shows original budget, any user-approved adjustments, effective/current budget, actual net expense amount, remaining amount or overage, and a spending-progress indicator.
+- Selecting a category opens FULL CATEGORY DETAILS, including:
+    * original budget and effective budget;
+    * complete history of budget adjustments and their sources;
+    * spending by individual debit payment label and credit card;
+    * optional subcategory spending detail;
+    * searchable/filterable transaction history;
+    * navigation to individual transactions for editing, correction, voiding and audit-history review (per Topic 03).
+- The category detail must work with expenses split across multiple categories and with refunds/reimbursements linked to earlier expenses.
+
+06. CATEGORY-BUDGET ADJUSTMENTS DURING OPEN MONTHS
+- Users MAY change a category's budget during an OPEN month.
+- Preserve the ORIGINAL baseline and separately record every adjustment and its funding/reallocation context.
+- Do not increase total household spending capacity simply because an individual category allowance was raised.
+- When increasing a category budget, require an identified source such as available unallocated spending-plan funds, a decrease in another category, or explicitly allocated one-off income; prevent double assignment of the same budget funds.
+- DEFAULT: edits apply to the CURRENT month only.
+- OPTIONAL: the user may select 'Apply to future months' to change the STANDARD baseline for subsequent months.
+- Future-month budget changes must not retroactively rewrite previous-month original budgets or decision records.
+
+07. MONTHLY REPORT: SUMMARY FIRST, EXPANDABLE DETAILS
+- The Monthly Report defaults to a concise summary with deeper sections expandable, rather than one enormous page or separate report tabs.
+- Put the MONTHLY OVERALL BUDGET RESULT at the top (positive, zero, or negative): spending allowance minus recognized net household expenses.
+- Show planned income including explicit additional income, planned savings, confirmed actual savings, and any savings shortfall/surplus as separate metrics. Being under the spending budget does NOT mean the household achieved its savings plan.
+- Highlight categories over/near budget immediately; include expandable reports for all categories, original vs effective budgets, changes, and month-end closing decisions.
+- For historical months, retain user-approved reallocations, rollovers, savings decisions, and deficit acknowledgement, while showing original plans for context.
+- All displayed financial figures must be derived consistently from household-scoped transactions and budget decisions, including audited corrections after closing.
+
+08. MONTHLY REPORT: PAYMENT METHOD TOTALS ALWAYS VISIBLE
+- The monthly report must IMMEDIATELY DISPLAY total purchases/spending by EACH CREDIT CARD, without requiring users to expand a section. This helps the user plan how much to cover on each card.
+- Also display spending by EACH DEBIT account/payment label, and separate total CREDIT vs total DEBIT spending.
+- Bank accounts and cards are PAYMENT METHOD LABELS ONLY, not account-balance ledgers.
+- The card-specific amount is monthly card purchase activity for the selected calendar month, under the assumption purchases will be paid in full. It is NOT a verified balance, bank statement amount due, or required payment by a particular date.
+- The date of purchase determines the month; no billing-cycle or due-date tracking. Credit-card payment transactions are NOT recorded.
+- Card refunds credited to the card lower the card's net charged amount. A reimbursement received by another method reduces net household CATEGORY spending but does not automatically reduce the original card's purchases. Reporting must distinguish gross/net card activity and net household consumption and visibly reconcile the difference when necessary.
+- At the category level, show spending by payment label; with split purchases, attribute only the category's allocated share to that label.
+
+09. HISTORICAL COMPARISONS: TRENDS VIEW
+- Add a Trends view accessible within Reports (e.g. Monthly Report / Trends).
+- Analyze over time:
+    * actual household expenses vs each month's planned spending allowance and overall monthly surplus/deficit;
+    * spending for each category vs its historical applicable budget;
+    * monthly spending by debit payment label and individual credit card;
+    * planned savings vs actual explicitly confirmed savings contributions.
+- Support drill-down to a selected category or payment method over time.
+- Trends DEFAULT to the LAST 12 CALENDAR MONTHS, with 3-month, 6-month, 12-month and CUSTOM date-range filters.
+- Include the CURRENT/OPEN month in the trend as 'IN PROGRESS'. In the default 12-month window that means the current month plus preceding 11 calendar months.
+- EXCLUDE the unfinished month from all completed-month averages, completion rates and completed-month performance statistics. Make partial-period status visually unambiguous.
+- Historical budget baselines, additional income, approved adjustments and carryovers should be evaluated according to the month in which they applied, not retroactively replaced by today's standard plan.
+- Audited changes to past transactions will update the relevant monthly and trend calculations as appropriate; changes that undermine prior closing decisions require review (Topics 02–03).
+
+10. PDF AND CSV REPORT EXPORTS — FINAL CONFIRMED DECISION
+- Support exporting BOTH MONTHLY REPORTS and HISTORICAL TRENDS to PDF AND CSV.
+- PDF is intended for a human-readable, formatted financial report, preserving key totals, charts and explanations.
+- CSV is intended for machine-readable reporting tables for analysis in spreadsheet software, Python, etc.; do not treat it as an application database backup.
+- Respect the selected reporting month or Trends date range and applied category/payment-method filters where relevant.
+- Export only information belonging to the currently authorized household. Clearly label month/date range, currency, budget definitions, and whether the current month is incomplete.
+- Always identify per-card figures as monthly spending, NOT bank-verified statement balances or actual card payments due.
+- The exact CSV file structure (one or multiple tables/files), download naming conventions, PDF pagination, chart rendering, and raw-detail inclusion are implementation/UX decisions still open.
+- Report exports are DISTINCT from Topic 01's full household backup download/restore system, including five-day backup reminders.
+
+DESIGN CONTINUITY FROM EXISTING SOBIO (PROPOSED, NOT ALL FINALIZED)
+- Existing background/panel colors include #111827 and #0f172a.
+- Existing amber/gold accent includes #f59e0b and #fde68a; preserve its role for highlights and key actions.
+- Existing status colors include green #22c55e and red #ef4444.
+- Existing neutral text colors include #e5e7eb, #cbd5e1 and #9ca3af.
+- Retain rounded dark cards, simplified mobile spacing, uppercase small section labels, and visually prominent monetary figures.
+- Inter with a system-sans fallback was PROPOSED, not explicitly approved. The current Streamlit CSS does not explicitly set a custom font family.
+- Reuse original Sobio logo asset in production if approved; the interactive prototype currently uses a placeholder.
+- Proposed IA: Home, Budgets, Add, Activity, More; Reports is accessible within the app. Exact final navigation remains unapproved.
+- The existing interactive prototype and screen gallery are CONCEPTS, not the completed application; decisions made after their creation supersede their older example figures and layouts.
+
+CROSS-TOPIC RULES REAFFIRMED
+- Credit and debit purchases count in the calendar month in which they occur; no payment transaction or statement balance tracking (Topics 02–03).
+- 'Actually saved' requires user-confirmed savings contributions; no bank transfers or balance reconciliations (Topics 02–03).
+- Month-end unspent-category decisions: reset, carry into the same category next month, or allocate to actually confirmed savings. Manual reallocations cover overspent categories, and uncovered deficits may remain without reducing next month's standard category budgets (Topic 02).
+- Split transactions count one purchase at the payment-method level with multiple category allocations (Topic 03).
+- Refunds/reimbursements are linked NEGATIVE EXPENSES in the month received, separate from incorrect-transaction voids/corrections (Topic 03).
+- Backups remain a separate manual household-data download/restore feature; no automatic off-site backups (Topic 01).
+- All views and exports enforce strict household isolation (Topic 01).
+
+OUTSTANDING ISSUES FOR IMPLEMENTATION PLANNING — NOT YET AGREED
+- Exact arithmetic for prior-month positive category carryovers in the overall income-based spending-capacity metric, including whether carryovers imply a funded prior-month pool or merely a category allowance; prevent double-counting.
+- Mechanisms to keep category budget adjustments funded when the original category plan is lower than, equal to, or higher than overall spending allowance.
+- Whether partially assigning additional income between a category and savings should require full allocation (the example preview did so) and how user-selected savings destinations are captured at planning time.
+- Behavior when a category has a zero-dollar budget, a refund-heavy negative net spending total, or when the month is closed before all income/expense corrections.
+- Detailed cross-reconciliation presentation when reimbursements are paid through a method other than the original card; avoid misleading equality claims between card spending and net category consumption.
+- Exact visual chart types, dashboard alert ordering, navigation layout, filter controls, logo usage and font approval.
+- Detailed CSV schema and PDF formatting, scope of exported transaction-level rows, timezone/currency conventions and accessibility.
+- Historical month correction/rollover dependency handling and month-end savings allocation constraints.
+- Recurring income 'confirmation required' setting from Topic 03 must be reconciled with this Topic 04 no-income-receipt-tracking policy; do not reintroduce income receipt/variance cards.
+
+WORKFLOW STATUS
+- Topic 04 functional decisions have been consolidated in this file.
+- The prior Topic 04 design proposal, 43 happy paths, and interactive prototype remain useful discussion references; this file takes precedence wherever earlier proposals conflict with later confirmed decisions.
+- Do not change the GitHub repository until the complete topic set is consolidated into a roadmap and the user explicitly approves implementation.

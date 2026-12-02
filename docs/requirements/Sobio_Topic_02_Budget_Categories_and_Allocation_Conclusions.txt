@@ -1,0 +1,106 @@
+SOBIO BUDGET PLANNER — REVAMP REQUIREMENTS
+TOPIC 02: BUDGET CATEGORIES, ALLOCATION, AND MONTH-END REVIEW
+Status: Agreed functional decisions; reconciled with Topic 03 non-ledger model; remaining engineering and UX details identified below
+Date: 2026-11-21
+Updated after Topic 03: removed general transfer/settlement and bank balance tracking requirements
+
+PURPOSE
+Replace the current percentage-of-income, Fixed/Variable/Savings budgeting approach with configurable, dollar-based spending categories, a clear pay-yourself-first savings plan, and a deliberate month-end review where the household directs unused funds and addresses overspending.
+
+CONFIRMED DECISIONS
+
+1. CUSTOM SPENDING CATEGORIES
+- Replace Fixed, Variable, and Savings as primary spending-budget categories with household-defined, purpose-based categories (e.g., Groceries, Housing, Car Expenses, Restaurants, Personal/No-Questions-Asked Spending).
+- The listed categories are examples, not a fixed or approved taxonomy. Each household controls its own categories.
+- Categorization and transaction type are separate concepts: income, expense, refund, reimbursement, and savings contribution must not be conflated with spending categories. General bank transfers are outside Sobio's scope.
+- An expense may be recurring or one-time independently of its category; its recurring nature should not make 'Fixed' the reporting category.
+- Subcategories are optional and chiefly for reporting and AI insights; they must not be mandatory for entering an expense.
+
+2. DETERMINISTIC MONTHLY CATEGORY BUDGETS
+- The household specifies FIXED MONETARY AMOUNTS for each spending category.
+- DO NOT compute category budgets as percentages of household income.
+- Standard monthly category amounts act as the baseline for each new month; the user may adjust actual allocations through the agreed month-end decisions.
+- Income percentages may be computed as informational statistics if helpful, but they must not drive budget allocations.
+
+3. PURCHASE DATE CONTROLS THE SPENDING MONTH — INCLUDING CREDIT CARDS
+- An expense impacts the spending category and budget for the calendar month in which the purchase was made.
+- Example: a credit-card purchase on November 30 counts against NOVEMBER's category budget, even if the card statement closed on November 23 and the bill is paid in December.
+- Remove credit-card billing-period, statement-closing-date, and payment-due-date calculations as budget determinants and from the proposed user-facing workflows.
+- Credit-card bill payments are NOT recorded. Assume credit-card purchases are fully paid for planning purposes; count each purchase once in its purchase month, using the card only as the payment-method label.
+
+4. SAVINGS COME FIRST
+- Planned savings are reserved BEFORE determining the household's available spending budget.
+- Planning assumption: users intend to set aside planned savings promptly when household income arrives, but the application must NOT infer that an actual savings contribution occurred.
+- Track planned savings separately from REAL, recorded savings contributions.
+- The AI assistant should compare planned and actual savings and explain when lower-than-planned savings coincide with higher-than-planned spending. It should not assert causation merely from correlated numbers.
+- The dashboard should present spending capacity after planned savings, without representing that planning allowance as real cash/account balances (which Sobio does not track).
+
+5. MONTH-END REVIEW IS AN EXPLICIT DECISION FLOW
+- When closing a month, present spending by category: standard/original allocation, actual expenses, unused amount, and overspent amount.
+- For EACH category with an unused allocation, ask the user what to do with that unused amount:
+  A) RESET: do not carry it into next month's category; it remains unallocated household funds.
+  B) CARRY FORWARD: increase the same category's next-month allocation by the approved unused amount.
+  C) ALLOCATE TO SAVINGS: follow the explicitly confirmed savings contribution workflow in section 6.
+- Retain a historical record of each closing decision, original budget, any adjustments, and the final result.
+- Unused category allocations are not necessarily disposable funds: show the household-wide budget result and prevent double-counting the same unused budget, especially when other categories overspend. No bank-balance or cash-on-hand verification is possible.
+
+6. 'ALLOCATE TO SAVINGS' REQUIRES AN ACTUAL CONFIRMED CONTRIBUTION
+- NEVER treat an earmark or increase in a savings target as a completed savings contribution.
+- When the user chooses to allocate leftover budget to savings, require the AMOUNT, DATE, and DESTINATION SAVINGS ACCOUNT OR GOAL. Do not require the source bank account.
+- Show a contribution summary and ask the user to explicitly confirm that the contribution ACTUALLY OCCURRED.
+- Record the contribution only after that confirmation. Sobio does not initiate a bank transfer or verify funds externally, and it does not maintain any bank/savings-account balance ledger.
+- Savings contributions are NOT household consumption expenses and do not reduce category spending again.
+- Preserve the distinction between baseline planned savings, additional confirmed savings, and actual savings achieved.
+
+7. OVERSPENT CATEGORIES: USER-CONTROLLED REALLOCATION
+- During month-end review, present category deficits and allow the USER to decide whether/how to reallocate remaining budgets from other categories to cover them.
+- Do not silently or automatically offset overspending from other categories.
+- Reallocation changes budget attribution only; it does NOT create an expense, savings contribution, or new household funds.
+- Preserve both original planned amounts and adjustments so reporting and AI insights can still show where spending exceeded the ORIGINAL budget.
+- Leftover amounts already used to cover deficits cannot simultaneously be carried forward or transferred to savings.
+
+8. UNCOVERED DEFICITS AND NEXT MONTH
+- A month CAN be closed with an overall uncovered budget deficit.
+- Clearly show the uncovered deficit, how it arose, and its consequences for the household's financial results; require acknowledgement in the close-month flow.
+- Do NOT require artificial transactions, withdrawals, or reallocations solely to force the budget to balance.
+- An uncovered deficit does NOT reduce the following month's standard category allocations.
+- Example: Groceries budget $800, spending $1,000, deficit $200; December Groceries starts at the normal $800 (unless there is a separate approved positive carryover), not $600.
+- The overspending remains in historical budget results and may coincide with lower actual savings; do not penalize the subsequent month's category budget a second time. Sobio does not track actual bank balances.
+
+FINANCIAL CONTROL AND REPORTING REQUIREMENTS
+- Maintain a transparent distinction among: original category budget, later category reallocations, effective category budget, actual category consumption, planned savings, and confirmed actual savings. Do not represent actual bank/account balances.
+- A credit-card purchase consumes the chosen category budget ONCE on purchase date. Card settlements are never recorded.
+- An allocation of unused budget to savings is both a month-end decision and, after explicit attestation that funds were actually saved, a recorded savings contribution. Keep their records tied for traceability; do not implement a bank transfer ledger.
+- Prevent duplicate allocation of surplus. A positive balance in one category is not by itself evidence of positive household-wide budget surplus or available cash; Sobio cannot independently verify cash.
+- AI analyses must reference original plans and observed results, not just adjusted month-end budgets.
+
+ILLUSTRATIVE MONTH-END CASES (NOT ACTUAL USER FINANCES)
+Case 1 — Covered overspending:
+  Groceries budget $800; actual $950 -> $150 over.
+  Restaurants budget $250; actual $180 -> $70 unused.
+  Entertainment budget $200; actual $100 -> $100 unused.
+  User can direct $70 from Restaurants and $80 from Entertainment to cover the $150. Remaining $20 from Entertainment can be reset, carried forward, or, subject to user confirmation of an actual savings contribution, saved.
+Case 2 — Overall overspending:
+  Groceries $800 -> $1,000 ($200 over)
+  Restaurants $250 -> $300 ($50 over)
+  Entertainment $200 -> $150 ($50 under)
+  After using the $50 unused budget, the remaining $200 deficit is reported. The month can close. No automatic $200 reduction to next month's budgets.
+Case 3 — Credit card timing:
+  Purchase November 30, statement closed November 23, card paid in December: spending recognized in November only; do not record the payment or track card statements.
+
+REMAINING IMPLEMENTATION/UX QUESTIONS — NOT YET AGREED
+- Detailed default category list, user-created/deactivated category behavior, and how category budgets are edited over time.
+- Exact default setup for the 'no questions asked' category, including per-person allowances versus one shared amount.
+- How to deal with partial rollover or partial allocation if the user wants to split a category's unused budget among destinations.
+- The order of month-end operations and handling a rollover when the next month is already initialized or closed.
+- How to calculate the budget-level amount available for carryover versus additional savings when there are income deviations, deficits, prior allocations, and confirmed contributions; Sobio has no reconciled cash balance.
+- How to describe a savings contribution the user cannot actually make: it must not be recorded as achieved without confirmation of the real contribution.
+- How a late or corrected savings contribution is dated/represented in an already closed month (maintain auditable corrections).
+- Historic migration of the legacy Fixed/Variable/Savings transactions into new user-defined categories; do not silently reclassify existing data.
+- Exact UX for overspending alerts during the month and editing/undoing close-month decisions.
+
+IMPLEMENTATION GUIDANCE (NOT SEPARATE APPROVED FEATURES)
+- Consider a schema that stores category definitions, standard monthly budget amounts, monthly budget snapshots, budget reallocations/rollovers, close-month decisions, and confirmed savings contribution records separately. No bank transfer or account balance table is required for the new design.
+- Keep all adjustments auditable and scoped to the authorized household.
+- Preserve source financial facts even when a user revises budget allocations.
+- Discuss/approve remaining details before code changes; no repository modifications are authorized by this requirements document.
