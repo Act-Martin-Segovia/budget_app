@@ -14,14 +14,40 @@ export type Label = {
   id: string;
   name: string;
   kind: "credit" | "debit";
+  archived: boolean;
+  gross: string;
+  credits: string;
+  net: string;
   spent: string;
 };
+export type Split = {
+  split_id: string;
+  category_id: string;
+  subcategory_id: string | null;
+  amount: string;
+};
+export function splitName(
+  data: Month,
+  line: Pick<Split, "category_id" | "subcategory_id">,
+) {
+  return [
+    data.categories.find((c) => c.id === line.category_id)?.name,
+    data.subcategories.find((s) => s.id === line.subcategory_id)?.name,
+  ]
+    .filter(Boolean)
+    .join(" / ");
+}
 export type Purchase = {
+  splits: Split[];
   id: string;
   version: number;
+  linked_credits: Pick<
+    Credit,
+    "date" | "kind" | "amount" | "label_id" | "split_id"
+  >[];
   purchased_on: string;
   amount: string;
-  category_id: string;
+  category_id: string | null;
   label_id: string;
   merchant: string;
   notes: string;
@@ -34,12 +60,63 @@ export type PlanSnapshot = {
   income: string;
   savings: string;
   allocations: Record<string, string>;
+  targets: Record<string, string>;
+  allowance: string;
+  unallocated: string;
   recorded_at: string;
 };
+export type Goal = {
+  id: string;
+  name: string;
+  destination: string;
+  archived: boolean;
+  target: string;
+  actual: string;
+  percent: number | null;
+};
+export type Entry = {
+  id: string;
+  version: number;
+  date: string;
+  amount: string;
+  notes: string;
+  voided: boolean;
+  recorded_at: string;
+  actor: string;
+};
+export type Contribution = Entry & { goal_id: string; destination: string };
+export type Credit = Entry & {
+  purchase_id: string;
+  split_id: string;
+  purchase_splits: Split[];
+  subcategory_id: string | null;
+  kind: "refund" | "reimbursement";
+  label_id: string | null;
+  category_id: string;
+  merchant: string;
+  purchase_date: string;
+};
 export type Month = {
+  goals: Goal[];
+  contributions: Contribution[];
+  credits: Credit[];
+  steps: boolean[];
+  guide_state: null | "dismissed" | "completed";
+  savings_percent: number | null;
+  saved: string;
+  planned_savings: string;
+  gross: string;
+  total_credits: string;
+  unknown_credits: string;
   household: string;
   role: "owner" | "editor" | "viewer";
   categories: Category[];
+  subcategories: {
+    id: string;
+    category_id: string;
+    name: string;
+    archived: boolean;
+  }[];
   labels: Label[];
   plan: null | PlanSnapshot;
   plan_history: PlanSnapshot[];

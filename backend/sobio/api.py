@@ -169,7 +169,9 @@ class Command(BaseModel):
 
 
 class Definition(Command):
-    kind: Literal["category", "credit", "debit"]
+    kind: Literal["category", "credit", "debit", "savings"]
+    destination: str = Field(default="", max_length=160)
+    archived: bool = False
     name: str = Field(min_length=1, max_length=80)
 
 
@@ -179,14 +181,22 @@ class Version(Command):
 
 class Plan(Version):
     planned_income: Money
-    planned_savings: Money
+    savings_targets: dict[UUID, Money]
     allocations: dict[UUID, Money]
+
+
+class PurchaseSplit(Command):
+    split_id: UUID
+    category_id: UUID
+    subcategory_id: UUID | None = None
+    amount: Money
 
 
 class Purchase(Version):
     purchase_date: date
     purchase_amount: Money
-    category: UUID
+    category: UUID | None = None
+    splits: list[PurchaseSplit] | None = None
     paid_with: UUID
     merchant_name: str = Field(default="", max_length=160)
     note: str = Field(default="", max_length=2000)
@@ -208,9 +218,42 @@ def monthly_report(data: dict) -> dict:
     for purchase in data["purchases"]:
         if not purchase["voided"]:
             amount = Decimal(purchase["amount"])
-            categories[purchase["category_id"]] += amount
+            for split in purchase.get("splits", [purchase]):
+                categories[split["category_id"]] += Decimal(split["amount"])
             labels[purchase["label_id"]] += amount
-    spent = sum(categories.values(), Decimal(0))
+    received = {row["id"]: Decimal(0) for row in data["labels"]}
+    unattributed = Decimal(0)
+    for credit in data.get("credits", []):
+        if credit["voided"]:
+            continue
+        signed = Decimal(credit["amount"])
+        categories[credit["category_id"]] += signed
+        if credit["label_id"] is None:
+            unattributed -= signed
+        else:
+            received[credit["label_id"]] -= signed
+    contributions = {row["id"]: Decimal(0) for row in data.get("goals", [])}
+    for entry in data.get("contributions", []):
+        if not entry["voided"]:
+            contributions[entry["goal_id"]] += Decimal(entry["amount"])
+    for row in data.get("goals", []):
+        target = Decimal(plan.get("targets", {}).get(row["id"], "0"))
+        actual = contributions[row["id"]]
+        row.update(
+            target=str(target),
+            actual=str(actual),
+            percent=int(actual * 100 / target) if target else None,
+        )
+    for snapshot in data.get("plan_history", []):
+        available = Decimal(snapshot["income"]) - Decimal(snapshot["savings"])
+        snapshot.update(
+            allowance=str(available),
+            unallocated=str(
+                available
+                - sum((Decimal(value) for value in snapshot["allocations"].values()), Decimal(0))
+            ),
+        )
+    spent = sum(labels.values(), Decimal(0)) - sum(received.values(), unattributed)
     capacity = calculate_monthly_spending_capacity(
         Decimal(plan["income"]), Decimal(plan["savings"]), Decimal(0), spent
     )
@@ -222,11 +265,25 @@ def monthly_report(data: dict) -> dict:
             budget=str(budget),
             spent=str(actual),
             status=budget_status(budget, actual),
-            progress=int(min(actual / budget, 1) * 100) if budget else (100 if actual else 0),
+            progress=int(max(0, min(actual / budget, 1)) * 100)
+            if budget
+            else (100 if actual > 0 else 0),
         )
     for row in data["labels"]:
-        row["spent"] = str(labels[row["id"]])
+        gross = labels[row["id"]]
+        credits = received[row["id"]]
+        row.update(
+            spent=str(gross), gross=str(gross), credits=str(credits), net=str(gross - credits)
+        )
+    saved = sum(contributions.values(), Decimal(0))
+    planned = Decimal(plan["savings"])
     data.update(
+        savings_percent=int(saved * 100 / planned) if planned else None,
+        gross=str(sum(labels.values(), Decimal(0))),
+        unknown_credits=str(unattributed),
+        total_credits=str(sum(received.values(), unattributed)),
+        saved=str(saved),
+        planned_savings=plan["savings"],
         spent=str(spent),
         allowance=str(allowance),
         remaining=str(capacity.remaining_capacity),
@@ -242,20 +299,116 @@ async def month_view(month: str, rpc: Scope):
 
 @app.put("/api/months/{month}/plan")
 async def save_plan(month: str, plan: Plan, rpc: Scope):
-    return await rpc("save_plan", plan_month=first_day(month), **plan.model_dump(mode="json"))
+    return await rpc("save_month_plan", plan_month=first_day(month), **plan.model_dump(mode="json"))
 
 
 @app.post("/api/definitions", status_code=201)
 async def add_definition(definition: Definition, rpc: Scope):
-    return await rpc("add_definition", **definition.model_dump())
+    return await definition_command(rpc, None, definition)
+
+
+async def definition_command(rpc, definition_id: UUID | None, definition: Definition):
+    return await rpc(
+        "manage_definition",
+        definition_id=str(definition_id) if definition_id else None,
+        kind=definition.kind,
+        new_name=definition.name,
+        destination_label=definition.destination,
+        is_archived=definition.archived,
+    )
+
+
+@app.put("/api/definitions/{definition_id}")
+async def edit_definition(definition_id: UUID, definition: Definition, rpc: Scope):
+    return await definition_command(rpc, definition_id, definition)
+
+
+class Subcategory(Command):
+    parent_category: UUID
+    new_name: str = Field(min_length=1, max_length=80)
+
+
+@app.post("/api/subcategories", status_code=201)
+async def add_subcategory(command: Subcategory, rpc: Scope):
+    return await rpc("add_subcategory", **command.model_dump(mode="json"))
+
+
+class Guide(Command):
+    guide_state: Literal["dismissed", "completed"]
+
+
+@app.put("/api/months/{month}/guide")
+async def set_guide(month: str, command: Guide, rpc: Scope):
+    return await rpc("set_guide", plan_month=first_day(month), **command.model_dump())
+
+
+class Entry(Version):
+    command_id: UUID
+    entry_date: date
+    amount: Money
+    note: str = Field(default="", max_length=2000)
+    void_entry: bool = False
+
+
+class Contribution(Entry):
+    goal: UUID
+    confirmed: bool = Field(strict=True)
+    confirm_target_change: bool = Field(default=False, strict=True)
+    new_target: Money | None = None
+    plan_version: int | None = Field(default=None, ge=1)
+
+
+class Credit(Entry):
+    purchase: UUID
+    allocation_id: UUID | None = None
+    credit_kind: Literal["refund", "reimbursement"]
+    receiving_label: UUID | None = None
+
+
+@app.put("/api/contributions/{entry_id}")
+async def save_contribution(entry_id: UUID, entry: Contribution, rpc: Scope):
+    if not entry.void_entry and (not entry.confirmed or Decimal(entry.amount) <= 0):
+        raise HTTPException(422, "Confirm a positive contribution")
+    return await rpc("save_contribution", entry_id=str(entry_id), **entry.model_dump(mode="json"))
+
+
+@app.put("/api/credits/{entry_id}")
+async def save_credit(entry_id: UUID, entry: Credit, rpc: Scope):
+    if Decimal(entry.amount) <= 0:
+        raise HTTPException(422, "Enter the positive amount received")
+    return await rpc("save_split_credit", entry_id=str(entry_id), **entry.model_dump(mode="json"))
+
+
+@app.get("/api/history/{entry_kind}/{entry_id}")
+async def entry_history(entry_kind: Literal["contribution", "credit"], entry_id: UUID, rpc: Scope):
+    return await rpc("entry_history", entry_kind=entry_kind, entry_id=str(entry_id))
 
 
 @app.put("/api/purchases/{purchase_id}")
 async def save_purchase(purchase_id: UUID, purchase: Purchase, rpc: Scope):
     if Decimal(purchase.purchase_amount) <= 0:
         raise HTTPException(422, "Purchase amount must be positive")
+    body = purchase.model_dump(mode="json", exclude={"category", "splits"})
+    if purchase.splits is None and purchase.category is not None:
+        return await rpc(
+            "save_purchase", purchase_id=str(purchase_id), category=str(purchase.category), **body
+        )
+    splits = purchase.splits
+    if purchase.category is not None or not splits:
+        raise HTTPException(422, "Choose a category or supply a breakdown")
+    if (
+        len({s.split_id for s in splits}) != len(splits)
+        or any(Decimal(s.amount) <= 0 for s in splits)
+        or sum((Decimal(s.amount) for s in splits), Decimal(0)) != Decimal(purchase.purchase_amount)
+    ):
+        raise HTTPException(
+            422, "Use distinct allocation IDs and positive amounts totaling the purchase"
+        )
     return await rpc(
-        "save_purchase", purchase_id=str(purchase_id), **purchase.model_dump(mode="json")
+        "save_allocated_purchase",
+        purchase_id=str(purchase_id),
+        allocations=[s.model_dump(mode="json") for s in splits],
+        **body,
     )
 
 

@@ -1,13 +1,20 @@
 import { useState, type FormEvent } from "react";
-import { money, today, type Api, type Month, type Purchase } from "./model";
+import {
+  money,
+  today,
+  type Api,
+  type Month,
+  type Purchase,
+  type Split,
+} from "./model";
 
-type Common = {
+export type Common = {
   api: Api;
   data: Month;
   onSaved: (message: string, month?: string) => void;
 };
 const amountPattern = "(0|[1-9][0-9]{0,11})([.][0-9]{1,2})?";
-function Dollars({
+export function Dollars({
   name,
   initial = "",
   caption,
@@ -30,7 +37,7 @@ function Dollars({
     </label>
   );
 }
-function useSubmit() {
+export function useSubmit() {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   function submit(action: (fields: FormData) => Promise<void>) {
@@ -51,106 +58,35 @@ function useSubmit() {
   }
   return { submit, busy, feedback: error && <p role="alert">{error}</p> };
 }
-export function PlanForm({
-  api,
-  data,
-  month,
-  onSaved,
-}: Common & { month: string }) {
-  const { submit, busy, feedback } = useSubmit();
-  const plan = data.plan;
-  return (
-    <section className="panel">
-      <h2>Monthly budget</h2>
-      <form
-        onSubmit={submit(async (fields) => {
-          const allocations = Object.fromEntries(
-            data.categories.map((c) => [
-              c.id,
-              String(fields.get(c.id) ?? c.budget),
-            ]),
-          );
-          await api("months/" + month + "/plan", "PUT", {
-            expected_version: plan?.version ?? 0,
-            planned_income: fields.get("income"),
-            planned_savings: fields.get("savings"),
-            allocations,
-          });
-          onSaved("Monthly budget saved.");
-        })}
-      >
-        <div className="fields">
-          <Dollars
-            caption="Planned income"
-            name="income"
-            initial={plan?.income}
-          />
-          <Dollars
-            caption="Planned savings"
-            name="savings"
-            initial={plan?.savings}
-          />
-        </div>
-        <h3>Category budgets</h3>
-        {data.categories.length === 0 && (
-          <p>Add your spending categories below.</p>
-        )}
-        <div className="fields">
-          {data.categories.map((c) => (
-            <Dollars
-              key={c.id}
-              name={c.id}
-              caption={c.name + (c.archived ? " (archived)" : "")}
-              initial={c.budget}
-            />
-          ))}
-        </div>
-        {feedback}
-        <button disabled={busy} className="primary">
-          Save monthly budget
-        </button>
-      </form>
-    </section>
+function cents(value: string): bigint | null {
+  if (!/^(0|[1-9][0-9]{0,11})([.][0-9]{1,2})?$/.test(value)) return null;
+  const [units, fraction = ""] = value.split(".");
+  return BigInt(units) * 100n + BigInt(fraction.padEnd(2, "0"));
+}
+function displayCents(value: bigint) {
+  const abs = value < 0n ? -value : value;
+  return money(
+    (value < 0n ? "-" : "") +
+      String(abs / 100n) +
+      "." +
+      String(abs % 100n).padStart(2, "0"),
   );
 }
-export function DefinitionForm({
-  api,
-  onSaved,
-}: {
-  api: Api;
-  onSaved: Common["onSaved"];
-}) {
-  const { submit, busy, feedback } = useSubmit();
-  return (
-    <section className="panel">
-      <h2>Categories &amp; payment labels</h2>
-      <form
-        onSubmit={submit(async (f) => {
-          await api("definitions", "POST", {
-            kind: f.get("kind"),
-            name: f.get("name"),
-          });
-          onSaved("Definition added.");
-        })}
-      >
-        <div className="fields">
-          <label>
-            Definition type
-            <select aria-label="Definition type" name="kind">
-              <option value="category">Spending category</option>
-              <option value="credit">Credit card</option>
-              <option value="debit">Debit account</option>
-            </select>
-          </label>
-          <label>
-            Name
-            <input name="name" maxLength={80} required />
-          </label>
-        </div>
-        {feedback}
-        <button disabled={busy}>Add definition</button>
-      </form>
-    </section>
+function blankSplit(): Split {
+  return {
+    split_id: crypto.randomUUID(),
+    category_id: "",
+    subcategory_id: null,
+    amount: "",
+  };
+}
+function allocationKey(lines: Split[]): string {
+  return JSON.stringify(
+    lines
+      .map((s) =>
+        [s.category_id, s.subcategory_id ?? "", money(s.amount)].join("/"),
+      )
+      .sort(),
   );
 }
 export function PurchaseForm({
@@ -162,13 +98,31 @@ export function PurchaseForm({
 }: Common & { edit?: Purchase; cancel: () => void }) {
   const { submit, busy, feedback } = useSubmit();
   const [id] = useState(() => edit?.id || crypto.randomUUID());
+  const [amount, setAmount] = useState(edit?.amount ?? "");
+  const [rows, setRows] = useState<Split[]>(
+    () => edit?.splits ?? [blankSplit()],
+  );
+  const split = rows.length > 1;
+  const lines = split ? rows : [{ ...rows[0], amount }];
+  const total = cents(amount);
+  const allocated = lines.reduce((sum, r) => sum + (cents(r.amount) ?? 0n), 0n);
+  const valid =
+    total !== null &&
+    total > 0n &&
+    total === allocated &&
+    lines.every((r) => r.category_id && (cents(r.amount) ?? 0n) > 0n);
+  function update(id: string, patch: Partial<Split>) {
+    setRows((prev) =>
+      prev.map((r) => (r.split_id === id ? { ...r, ...patch } : r)),
+    );
+  }
   return (
     <section className="panel">
       <h2>{edit ? "Edit purchase" : "Quick add"}</h2>
       <form
         onSubmit={submit(async (fields) => {
-          const amount = String(fields.get("amount")),
-            date = String(fields.get("date"));
+          if (!valid) return;
+          const date = String(fields.get("date"));
           if (
             !edit &&
             data.purchases.some(
@@ -176,7 +130,7 @@ export function PurchaseForm({
                 !p.voided &&
                 p.purchased_on === date &&
                 money(p.amount) === money(amount) &&
-                p.category_id === fields.get("category") &&
+                allocationKey(p.splits) === allocationKey(lines) &&
                 p.label_id === fields.get("label"),
             ) &&
             !window.confirm(
@@ -188,7 +142,7 @@ export function PurchaseForm({
             expected_version: edit?.version ?? 0,
             purchase_date: date,
             purchase_amount: amount,
-            category: fields.get("category"),
+            splits: lines,
             paid_with: fields.get("label"),
             merchant_name: fields.get("merchant"),
             note: fields.get("notes"),
@@ -200,7 +154,18 @@ export function PurchaseForm({
         })}
       >
         <div className="fields">
-          <Dollars name="amount" caption="Amount" initial={edit?.amount} />
+          <label>
+            Amount
+            <input
+              name="amount"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              inputMode="decimal"
+              pattern={amountPattern}
+              placeholder="0.00"
+              required
+            />
+          </label>
           <label>
             Purchase date
             <input
@@ -211,24 +176,6 @@ export function PurchaseForm({
             />
           </label>
           <label>
-            Category
-            <select
-              aria-label="Category"
-              name="category"
-              defaultValue={edit?.category_id || ""}
-              required
-            >
-              <option value="">Choose category</option>
-              {data.categories
-                .filter((c) => !c.archived || c.id === edit?.category_id)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
             Paid with
             <select
               aria-label="Paid with"
@@ -237,14 +184,116 @@ export function PurchaseForm({
               required
             >
               <option value="">Choose payment label</option>
-              {data.labels.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name} · {l.kind}
-                </option>
-              ))}
+              {data.labels
+                .filter((l) => !l.archived || l.id === edit?.label_id)
+                .map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name} · {l.kind}
+                  </option>
+                ))}
             </select>
           </label>
         </div>
+        {lines.map((r, i) => {
+          const original = edit?.splits.find(
+            (part) => part.split_id === r.split_id,
+          );
+          const subs = data.subcategories.filter(
+            (sub) =>
+              sub.category_id === r.category_id &&
+              (!sub.archived || sub.id === original?.subcategory_id),
+          );
+          return (
+            <fieldset className="allocation-row" key={r.split_id}>
+              {split && <legend>Allocation {i + 1}</legend>}
+              <div className="fields">
+                <label>
+                  Category
+                  <select
+                    aria-label={split ? "Category " + (i + 1) : "Category"}
+                    value={r.category_id}
+                    onChange={(e) =>
+                      update(r.split_id, {
+                        category_id: e.target.value,
+                        subcategory_id: null,
+                      })
+                    }
+                    required
+                  >
+                    <option value="">Choose category</option>
+                    {data.categories
+                      .filter(
+                        (c) => !c.archived || c.id === original?.category_id,
+                      )
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                {subs.length > 0 && (
+                  <label>
+                    Subcategory (optional)
+                    <select
+                      aria-label={
+                        split ? "Subcategory " + (i + 1) : "Subcategory"
+                      }
+                      value={r.subcategory_id ?? ""}
+                      onChange={(e) =>
+                        update(r.split_id, {
+                          subcategory_id: e.target.value || null,
+                        })
+                      }
+                    >
+                      <option value="">No subcategory</option>
+                      {subs.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {split && (
+                  <label>
+                    Allocation amount
+                    <input
+                      inputMode="decimal"
+                      aria-label={"Allocation amount " + (i + 1)}
+                      value={r.amount}
+                      onChange={(e) =>
+                        update(r.split_id, { amount: e.target.value })
+                      }
+                      pattern={amountPattern}
+                      required
+                      placeholder="0.00"
+                    />
+                  </label>
+                )}
+              </div>
+              {split && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRows(rows.filter((s) => s.split_id !== r.split_id))
+                  }
+                >
+                  Remove allocation {i + 1}
+                </button>
+              )}
+            </fieldset>
+          );
+        })}
+        <button type="button" onClick={() => setRows([...lines, blankSplit()])}>
+          {split ? "Add allocation" : "Split into categories"}
+        </button>
+        {split && (
+          <p aria-live="polite">
+            Allocated {displayCents(allocated)} · Unallocated{" "}
+            {total === null ? "—" : displayCents(total - allocated)}
+          </p>
+        )}
         <label>
           Merchant (optional)
           <input
@@ -259,7 +308,7 @@ export function PurchaseForm({
         </label>
         {feedback}
         <div className="actions">
-          <button disabled={busy} className="primary">
+          <button disabled={busy || !valid} className="primary">
             {edit ? "Save changes" : "Record purchase"}
           </button>
           <button type="button" onClick={cancel}>

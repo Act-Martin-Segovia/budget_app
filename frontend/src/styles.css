@@ -350,3 +350,105 @@ textarea {
     width: 100%;
   }
 }
+
+.comparison {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.comparison td,
+.comparison th {
+  text-align: right;
+  padding: 0.65rem 0.2rem;
+  border-bottom: 1px solid #344259;
+  font-weight: 500;
+}
+.comparison th:first-child {
+  text-align: left;
+}
+.comparison thead th,
+.definition-row small {
+  color: #c1cfdf;
+}
+.definition-row {
+  padding: 14px 0;
+  border-top: 1px solid #344259;
+}
+.definition-form {
+  margin: 1rem 0 0;
+}
+.definition-row summary,
+.panel > summary {
+  cursor: pointer;
+  padding: 8px 0;
+  color: #f4cc8a;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.check input {
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: #f2c074;
+}
+.entry-switch {
+  display: flex;
+  gap: 0.5rem;
+}
+.entry-switch [aria-pressed="true"] {
+  border-color: #f2c074;
+  color: #f2c074;
+}
+.savings-progress .track i {
+  background: #85c5ea;
+}
+.reportRow small {
+  display: block;
+}
+@media (max-width: 460px) {
+  .bar .quiet {
+    font-size: 0.84rem;
+    padding: 7px;
+  }
+  .bar .actions {
+    gap: 5px;
+  }
+  .comparison {
+    font-size: 0.88rem;
+  }
+}
+
+.fund-link {
+  color: #f3c77e;
+}
+.comparison {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.allocation-row {
+  min-width: 0;
+  border: 1px solid #394960;
+  border-radius: 0.65rem;
+  margin: 0.6rem 0;
+  padding: 0.75rem;
+}
+.allocation-row legend {
+  font-weight: 600;
+  padding: 0 0.3rem;
+}
+.split-breakdown {
+  padding: 0;
+  margin: 0.5rem 0;
+  list-style: none;
+}
+.split-breakdown li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}

@@ -1,0 +1,1 @@
+../../backend/db/migrations/0004_split_purchases.sql

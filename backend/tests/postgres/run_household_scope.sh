@@ -69,3 +69,15 @@ for pass in 1 2; do
     fi
 done
 echo 'PASS personal planner, rollback and reapply (simulated Auth)'
+
+# Seed a scalar savings revision as it existed before the upgrade.
+"${psql[@]}" -f "$tests/guard_disposable.sql" -c "INSERT INTO sobio.plans(household_id,month,version,income,savings,actor)
+    VALUES ('aaaaaaaa-0000-4000-8000-000000000001','2025-01-01',1,2000,123.45,'00000000-0000-4000-8000-000000000001')"
+"${psql[@]}" -f "$tests/guard_disposable.sql" -c '\connect sobio_isolation_test sobio_test_migrator' \
+    -f "$repo/backend/db/migrations/0003_guided_planner.sql"
+"${psql[@]}" -f "$tests/guided_planner.sql"
+
+"${psql[@]}" -v before_upgrade=true -f "$tests/split_purchases.sql"
+"${psql[@]}" -f "$tests/guard_disposable.sql" -c '\connect sobio_isolation_test sobio_test_migrator' \
+    -f "$repo/backend/db/migrations/0004_split_purchases.sql"
+"${psql[@]}" -v before_upgrade=false -f "$tests/split_purchases.sql"

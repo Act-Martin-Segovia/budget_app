@@ -10,8 +10,10 @@ import secrets
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryFile
+from threading import Barrier
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
@@ -103,6 +105,30 @@ def main() -> None:
         assert read({"X-Sobio-Household": str(uuid4())}).status_code == 403
         assert read({"X-Sobio-Household": ""}).status_code == 403
         assert read({"Content-Profile": "sobio"}).status_code in (404, 406)
+        definition = {
+            "target_household": household,
+            "kind": "savings",
+            "new_name": "Denied",
+            "definition_id": None,
+            "destination_label": "",
+            "is_archived": False,
+        }
+        denied = supabase.post(
+            "/rest/v1/rpc/manage_definition",
+            json=definition,
+            headers={**rpc_headers, "Authorization": "Bearer " + outsider},
+        )
+        assert denied.status_code == 403
+        premature = supabase.post(
+            "/rest/v1/rpc/set_guide",
+            headers=rpc_headers,
+            json={
+                "target_household": household,
+                "plan_month": "2026-12-01",
+                "guide_state": "completed",
+            },
+        )
+        assert premature.status_code == 400
         print("PASS real Supabase JWT, PostgREST membership, scope and private schema", flush=True)
         run_env = {
             **os.environ,
@@ -161,6 +187,91 @@ def main() -> None:
                         "SOBIO_TEST_EMAIL": email,
                         "SOBIO_TEST_PASSWORD": password,
                     },
+                )
+                # Exercise two simultaneous direct RPCs, independently of FastAPI.
+                month_data = read({}).json()
+                purchase = str(uuid4())
+                allocation = str(uuid4())
+                purchase_command = {
+                    "target_household": household,
+                    "purchase_id": purchase,
+                    "expected_version": 0,
+                    "purchase_date": "2026-12-01",
+                    "purchase_amount": "500.00",
+                    "allocations": [
+                        {
+                            "split_id": allocation,
+                            "category_id": month_data["categories"][0]["id"],
+                            "amount": "100.00",
+                        },
+                        {
+                            "split_id": str(uuid4()),
+                            "category_id": month_data["categories"][1]["id"],
+                            "amount": "400.00",
+                        },
+                    ],
+                    "paid_with": month_data["labels"][0]["id"],
+                    "merchant_name": "",
+                    "note": "",
+                }
+                rpc_path = "/rest/v1/rpc/save_allocated_purchase"
+                outsider_headers = {**rpc_headers, "Authorization": "Bearer " + outsider}
+                assert (
+                    supabase.post(
+                        rpc_path, headers=outsider_headers, json=purchase_command
+                    ).status_code
+                    == 403
+                )
+                purchase_result = supabase.post(
+                    rpc_path, headers=rpc_headers, json=purchase_command
+                )
+                purchase_result.raise_for_status()
+                commands = [
+                    {
+                        "target_household": household,
+                        "purchase": purchase,
+                        "allocation_id": allocation,
+                        "command_id": str(uuid4()),
+                        "entry_id": str(uuid4()),
+                        "expected_version": 0,
+                        "entry_date": "2026-12-02",
+                        "credit_kind": "refund",
+                        "amount": "60.00",
+                        "receiving_label": None,
+                        "note": "",
+                        "void_entry": False,
+                    }
+                    for _ in range(2)
+                ]
+                assert (
+                    supabase.post(
+                        "/rest/v1/rpc/save_split_credit", headers=outsider_headers, json=commands[0]
+                    ).status_code
+                    == 403
+                )
+                barrier = Barrier(2)
+
+                def submit_credit(command):
+                    barrier.wait(timeout=5)
+                    return supabase.post(
+                        "/rest/v1/rpc/save_split_credit", headers=rpc_headers, json=command
+                    )
+
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    responses = list(pool.map(submit_credit, commands))
+                assert sorted(r.status_code for r in responses) == [200, 400]
+                accepted = commands[next(i for i, r in enumerate(responses) if r.is_success)]
+                assert (
+                    supabase.post(
+                        "/rest/v1/rpc/save_split_credit", headers=rpc_headers, json=accepted
+                    ).status_code
+                    == 200
+                )
+                credits = [c for c in read({}).json()["credits"] if c["purchase_id"] == purchase]
+                assert len(credits) == 1 and credits[0]["amount"] == "-60.00"
+                print(
+                    "PASS concurrent split credit cap and idempotent replay through PostgREST",
+                    flush=True,
                 )
             except Exception:
                 log.seek(0)

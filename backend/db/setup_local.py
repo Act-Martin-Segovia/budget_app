@@ -53,6 +53,12 @@ def main() -> None:
         or db.path != "/postgres"
     ):
         sys.exit("Expected a local native stack.")
+    # A running named stack can predate the checked-out migrations.
+    subprocess.run(
+        ["supabase", "--workdir", str(ROOT), "migration", "up", "--stack", "personal"],
+        env={**os.environ, "DO_NOT_TRACK": "1", "SUPABASE_EXPERIMENTAL_STACK": "1"},
+        check=True,
+    )
     if config.exists():
         print(
             "Local services ready. Existing .env preserved. Check its local URL and household before launch."

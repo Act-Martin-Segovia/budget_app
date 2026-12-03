@@ -44,7 +44,102 @@ class MonthlyReportTests(unittest.TestCase):
         self.data["plan"] = None
         self.assertEqual(monthly_report(self.data)["remaining"], "-80.00")
 
+    def test_reimbursement_and_actual_savings_have_independent_totals(self):
+        self.data["plan"].update(
+            income="3000", savings="500", targets={"vac": "200", "general": "300"}
+        )
+        self.data.update(
+            goals=[{"id": "vac"}, {"id": "general"}],
+            contributions=[{"goal_id": "vac", "amount": "100", "voided": False}],
+            purchases=[
+                {"category_id": "food", "label_id": "credit", "amount": "100", "voided": False}
+            ],
+            credits=[
+                {"category_id": "food", "label_id": "debit", "amount": "-40", "voided": False}
+            ],
+        )
+        report = monthly_report(deepcopy(self.data))
+        self.assertEqual(
+            (report["allowance"], report["spent"], report["saved"], report["remaining"]),
+            ("2500", "60", "100", "2440"),
+        )
+        self.assertEqual(report["labels"][0]["gross"], "100")
+        self.assertEqual(report["labels"][1]["net"], "-40")
+        self.assertEqual(report["goals"][0]["percent"], 50)
+        self.data["plan"].update(savings="600", targets={"vac": "300", "general": "300"})
+        self.data["contributions"][0]["amount"] = "450"
+        report = monthly_report(self.data)
+        self.assertEqual((report["allowance"], report["goals"][0]["percent"]), ("2400", 150))
+
+    def test_walmart_splits_and_partial_refund(self):
+        self.data.update(
+            categories=[{"id": "baby"}, {"id": "groceries"}],
+            purchases=[
+                {
+                    "amount": "500.00",
+                    "label_id": "credit",
+                    "voided": False,
+                    "category_id": None,
+                    "splits": [
+                        {"category_id": "baby", "amount": "100.00"},
+                        {"category_id": "groceries", "amount": "400.00"},
+                    ],
+                }
+            ],
+        )
+        report = monthly_report(deepcopy(self.data))
+        self.assertEqual([row["spent"] for row in report["categories"]], ["100.00", "400.00"])
+        self.assertEqual((report["spent"], report["labels"][0]["gross"]), ("500.00", "500.00"))
+        self.data["credits"] = [
+            {"category_id": "baby", "label_id": "credit", "voided": False, "amount": "-30.00"}
+        ]
+        report = monthly_report(self.data)
+        self.assertEqual([row["spent"] for row in report["categories"]], ["70.00", "400.00"])
+        self.assertEqual((report["spent"], report["labels"][0]["gross"]), ("470.00", "500.00"))
+
     def test_money_wire_contract(self):
         for bad in (1.2, "NaN", "1.001", "-1", "Infinity", True):
             with self.subTest(bad=bad), self.assertRaises(ValidationError):
-                Plan(expected_version=0, planned_income=bad, planned_savings="0", allocations={})
+                Plan(expected_version=0, planned_income=bad, savings_targets={}, allocations={})
+
+
+class SplitCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_split_validation_and_forwarding(self):
+        from unittest.mock import AsyncMock
+        from uuid import uuid4
+
+        from fastapi import HTTPException
+        from sobio.api import Purchase, save_purchase
+
+        rpc = AsyncMock()
+        purchase_id = uuid4()
+        category = str(uuid4())
+        base = dict(
+            expected_version=0,
+            purchase_date="2026-12-01",
+            purchase_amount="0.30",
+            paid_with=uuid4(),
+        )
+        a = dict(category_id=category, split_id=str(uuid4()), amount="0.10")
+        b = dict(category_id=category, split_id=str(uuid4()), amount="0.20")
+        for changes in (
+            {},
+            {"splits": []},
+            {"splits": [a, b], "category": category},
+            {"splits": [a, a]},
+            {"splits": [a]},
+            {"splits": [a, dict(b, amount="0.21")]},
+            {"splits": [dict(a, amount="0"), dict(b, amount="0.30")]},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(HTTPException) as error:
+                await save_purchase(purchase_id, Purchase(**base, **changes), rpc)
+            self.assertEqual(error.exception.status_code, 422)
+        rpc.assert_not_awaited()
+        for bad in ("NaN", "-0.01", "0.001", 0.1):
+            with self.subTest(bad=bad), self.assertRaises(ValidationError):
+                Purchase(**base, splits=[dict(a, amount=bad)])
+        await save_purchase(purchase_id, Purchase(**base, splits=[a, b]), rpc)
+        self.assertEqual(rpc.await_args.args, ("save_allocated_purchase",))
+        self.assertEqual(
+            [s["amount"] for s in rpc.await_args.kwargs["allocations"]], ["0.10", "0.20"]
+        )
