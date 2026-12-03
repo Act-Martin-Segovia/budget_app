@@ -1,6 +1,8 @@
 # Household database foundation
 
-Migration 0001 targets PostgreSQL 16+ with Supabase's `anon`, `authenticated`, `service_role`, `auth.uid()` and `auth.jwt()` contracts. The four tables and authorization helpers live in the private `sobio` schema. The only API operation is `sobio_api.list_categories(target_household uuid)`. It returns category IDs, names and archival flags, ordered by name and ID.
+For the personal planner migration (0002), provisioning, financial RPCs, and app setup, see the [personal MVP guide](../../docs/PERSONAL_MVP.md).
+
+Migration 0001 targets PostgreSQL 16+ with Supabase's `anon`, `authenticated`, `service_role`, `auth.uid()` and `auth.jwt()` contracts. The four tables and authorization helpers live in the private `sobio` schema. The initial migration exposes `sobio_api.list_categories(target_household uuid)`. It returns category IDs, names and archival flags, ordered by name and ID.
 
 ## Request and authorization contract
 

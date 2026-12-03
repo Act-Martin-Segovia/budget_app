@@ -14,3 +14,13 @@ data/
 .venv/
 __pycache__/
 .env
+# Personal MVP build and local configuration
+node_modules/
+frontend/dist/
+.env.*
+!.env.example
+supabase/.temp/
+supabase/.branches/
+supabase/.supabase.lock.lease
+supabase/supabase.lock
+.pytest_cache/

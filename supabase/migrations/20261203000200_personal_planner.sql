@@ -1,0 +1,1 @@
+../../backend/db/migrations/0002_personal_planner.sql

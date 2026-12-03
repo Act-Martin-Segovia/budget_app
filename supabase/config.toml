@@ -1,0 +1,16 @@
+project_id = "sobio-personal"
+[api]
+enabled = true
+port = 54321
+schemas = ["sobio_api"]
+extra_search_path = ["extensions"]
+[db]
+port = 54322
+major_version = 17
+[auth]
+enabled = true
+site_url = "http://localhost:8000"
+enable_anonymous_sign_ins = false
+[auth.email]
+enabled = true
+enable_confirmations = false

@@ -1,0 +1,1 @@
+../../backend/db/migrations/0001_household_scope.sql

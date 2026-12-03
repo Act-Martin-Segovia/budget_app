@@ -57,3 +57,15 @@ apply_migration
 tables=$("${psql[@]}" -Atc "SELECT count(*) FROM pg_tables WHERE schemaname='sobio'")
 [[ "$tables" == 4 ]] || { echo 'Incomplete reapplication' >&2; exit 1; }
 echo 'PASS household isolation, rollback and reapply (simulated Auth)'
+
+planner_up="$repo/backend/db/migrations/0002_personal_planner.sql"
+planner_down="$repo/backend/db/rollback/0002_personal_planner.sql"
+for pass in 1 2; do
+    "${psql[@]}" -f "$tests/guard_disposable.sql" \
+        -c '\connect sobio_isolation_test sobio_test_migrator' -f "$planner_up"
+    "${psql[@]}" -f "$tests/personal_planner.sql"
+    if [[ "$pass" == 1 ]]; then
+        "${psql[@]}" -f "$planner_down"
+    fi
+done
+echo 'PASS personal planner, rollback and reapply (simulated Auth)'

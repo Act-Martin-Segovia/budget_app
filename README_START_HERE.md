@@ -1,3 +1,7 @@
+# Run Sobio V2
+
+For the working personal household app, use the [local setup and deployment guide](docs/PERSONAL_MVP.md).
+
 # Start here — use this package with your Mac clone
 
 This package contains planning documents only; it has not altered GitHub or your local clone.
