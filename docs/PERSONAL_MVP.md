@@ -71,13 +71,9 @@ Legacy tests use a separate test dependency set:
 .venv/bin/python -m pytest -q tests
 ```
 
-## Deployment checklist
+## Private production deployment
 
-- After deployment approval, create or select a dedicated Supabase project with PostgreSQL 16+. Enable email/password Auth, verified email and the intended HTTPS site origin. Provision a confirmed permanent user through trusted administration. Disable public signups if only your household will use the project.
-- Review and apply migrations `0001`, `0002`, `0003` and `0004`, in order, with the migration administrator. The timestamped Supabase migration files link to the canonical SQL. Enable the Data API and expose only `sobio_api` for this application. Check for conflicting endpoints and alternate grants. The local rollback files guard against execution on a populated hosted deployment.
-- In an authorized admin psql session set `owner_id` to the confirmed Auth user's UUID and `household_name` to the requested name, then run `\i backend/db/provision_personal.sql` once. Capture the returned household UUID. Keep administrator database credentials in the administrative environment.
-- Configure the backend host with `SUPABASE_URL` (canonical HTTPS project origin), `SUPABASE_PUBLISHABLE_KEY` and `SOBIO_HOUSEHOLD_ID`. Build the root Dockerfile with `docker build -t sobio-personal .` and deploy behind HTTPS on port 8000. It serves the built UI and API from one origin. Supply settings at runtime. The image uses an unprivileged runtime user. A process host can also run the local build and uvicorn commands.
-- Before entering real household finances, sign in through the deployment on the intended iPhone. Verify purchase persistence across refresh, signed-out and outsider denial, category and per-label totals, plan history, void history and a downloaded export. Save the first backup privately. Use the deployed HTTPS addresses for a physical phone; loopback on the phone points to the phone itself.
+Use the first-release procedure for the hosted project, owner setup, Render service, approval gates and device checks. [Private deployment](PRIVATE_DEPLOYMENT.md)
 
 ## Release boundaries
 

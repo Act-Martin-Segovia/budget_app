@@ -5,6 +5,14 @@ users.json
 # local data
 data/
 *.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite*-wal
+*.sqlite*-shm
+*.dump
+sobio-household*.json
 
 # OS junk
 .DS_Store

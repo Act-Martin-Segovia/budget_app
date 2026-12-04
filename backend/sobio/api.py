@@ -2,6 +2,7 @@
 
 import base64
 import json
+import logging
 import os
 import re
 import time
@@ -33,11 +34,24 @@ def jwt_payload(token: str) -> dict:
     return data
 
 
+logger = logging.getLogger("uvicorn.error")
+dist = Path(__file__).resolve().parents[2] / "frontend/dist"
+
+
+def hosted_origin(value: str) -> str:
+    # The release uses the default HTTPS port and an exact DNS host.
+    origin = value.rstrip("/").lower()
+    if not re.fullmatch(r"https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", origin):
+        raise ValueError("Expected an HTTPS origin with a DNS hostname")
+    return origin
+
+
 @dataclass(frozen=True)
 class Settings:
     url: str
     key: str
     household: UUID
+    public_url: str | None = None
 
     @classmethod
     def load(cls) -> "Settings":
@@ -59,14 +73,34 @@ class Settings:
         ):
             raise ValueError("Configure an HTTPS Supabase origin or HTTP loopback")
         key = os.environ["SUPABASE_PUBLISHABLE_KEY"]
+        mode = os.environ.get("SOBIO_ENV", "local")
+        if mode not in {"local", "production"}:
+            raise ValueError("Invalid SOBIO_ENV")
+        deployed = mode == "production" or os.environ.get("RENDER") == "true"
+        public_url = None
+        if deployed:
+            public_url = hosted_origin(
+                os.environ.get("SOBIO_PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL", "")
+            )
+            url = hosted_origin(url)
+            if not re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]+", key):
+                raise ValueError("Production requires a publishable key")
         if not key.startswith("sb_publishable_") and jwt_payload(key).get("role") != "anon":
             raise ValueError("A publishable or legacy anon key is required")
-        return cls(url, key, UUID(os.environ["SOBIO_HOUSEHOLD_ID"]))
+        return cls(url, key, UUID(os.environ["SOBIO_HOUSEHOLD_ID"]), public_url)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.settings = Settings.load()
+    try:
+        app.state.settings = Settings.load()
+    except (KeyError, ValueError, TypeError):
+        raise RuntimeError(
+            "Invalid Sobio startup configuration. Check the required environment variables."
+        ) from None
+    if app.state.settings.public_url and not (dist / "index.html").is_file():
+        raise RuntimeError("Compiled Sobio frontend is missing")
+    logger.info("Sobio startup configuration validated")
     async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
         app.state.client = client
         yield
@@ -78,7 +112,21 @@ bearer = HTTPBearer(auto_error=False)
 
 @app.middleware("http")
 async def cache_policy(request: Request, call_next):
+    public_url = request.app.state.settings.public_url
+    if public_url:
+        hostname = urlsplit(public_url).hostname
+        if request.headers.get("host", "").lower() not in {hostname, f"{hostname}:443"}:
+            return JSONResponse({"detail": "Unrecognized host"}, status_code=400)
+        if request.headers.get("origin", public_url) != public_url:
+            return JSONResponse({"detail": "Origin denied"}, status_code=403)
     response = await call_next(request)
+    if public_url:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            f"connect-src 'self' {request.app.state.settings.url}; "
+            "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        )
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -88,7 +136,13 @@ async def cache_policy(request: Request, call_next):
 
 @app.exception_handler(httpx.RequestError)
 async def upstream_unavailable(request: Request, exc: httpx.RequestError) -> JSONResponse:
+    logger.warning("Supabase request unavailable")
     return JSONResponse({"detail": "Supabase is unavailable. Please retry."}, status_code=503)
+
+
+@app.get("/healthz", include_in_schema=False)
+def health() -> dict[str, str]:
+    return {"status": "ok"}
 
 
 @app.get("/api/config")
@@ -430,6 +484,5 @@ async def export_planner(rpc: Scope):
     )
 
 
-dist = Path(__file__).resolve().parents[2] / "frontend/dist"
 if dist.is_dir():
     app.mount("/", StaticFiles(directory=dist, html=True), name="frontend")

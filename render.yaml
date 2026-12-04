@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: sobio-private
+    runtime: docker
+    repo: https://github.com/Act-Martin-Segovia/budget_app
+    branch: feature/sobio-v2
+    region: oregon
+    plan: free
+    autoDeployTrigger: "off"
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SOBIO_HOUSEHOLD_ID
+        sync: false

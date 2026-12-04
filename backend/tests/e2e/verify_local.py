@@ -65,6 +65,11 @@ def main() -> None:
             "PGUSER": unquote(database.username),
             "PGPASSWORD": unquote(database.password),
         }
+        subprocess.run(
+            ["psql", "-X", "-q", "-f", str(ROOT / "backend/db/verify_release.sql")],
+            env=db_env,
+            check=True,
+        )
         setup = subprocess.run(
             [
                 "psql",
@@ -74,6 +79,8 @@ def main() -> None:
                 f"owner_id={subject}",
                 "-v",
                 "household_name=Test household",
+                "-v",
+                "first_release=1",
                 "-f",
                 str(ROOT / "backend/db/provision_personal.sql"),
             ],
@@ -82,6 +89,8 @@ def main() -> None:
             text=True,
             check=True,
         )
+        repeated = subprocess.run(setup.args, env=db_env, capture_output=True, text=True)
+        assert repeated.returncode != 0 and "Household already exists" in repeated.stderr
         household = setup.stdout.strip().split("SOBIO_HOUSEHOLD_ID=")[-1]
         from uuid import UUID
 
@@ -104,7 +113,14 @@ def main() -> None:
         assert read({"Authorization": "Bearer " + outsider}).status_code == 403
         assert read({"X-Sobio-Household": str(uuid4())}).status_code == 403
         assert read({"X-Sobio-Household": ""}).status_code == 403
-        assert read({"Content-Profile": "sobio"}).status_code in (404, 406)
+        for private_schema in ("sobio", "public", "graphql_public"):
+            assert read({"Content-Profile": private_schema}).status_code == 406
+        unauthenticated = supabase.post(
+            "/rest/v1/rpc/month_view",
+            headers={"Content-Profile": "sobio_api"},
+            json={"target_household": household, "plan_month": "2026-12-01"},
+        )
+        assert unauthenticated.status_code in (401, 403)
         definition = {
             "target_household": household,
             "kind": "savings",
