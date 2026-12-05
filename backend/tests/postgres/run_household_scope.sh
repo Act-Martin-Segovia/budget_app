@@ -81,3 +81,7 @@ echo 'PASS personal planner, rollback and reapply (simulated Auth)'
 "${psql[@]}" -f "$tests/guard_disposable.sql" -c '\connect sobio_isolation_test sobio_test_migrator' \
     -f "$repo/backend/db/migrations/0004_split_purchases.sql"
 "${psql[@]}" -v before_upgrade=false -f "$tests/split_purchases.sql"
+
+"${psql[@]}" -f "$tests/guard_disposable.sql" -c '\connect sobio_isolation_test sobio_test_migrator' \
+    -f "$repo/backend/db/migrations/0005_recurring_expenses.sql"
+"${psql[@]}" -f "$tests/recurring_expenses.sql"

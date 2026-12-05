@@ -16,6 +16,11 @@ import { PlanSections, SavingsProgress } from "./plan";
 import { Entries, EntryForm, type EntryEditor } from "./entries";
 import { SetupGuide } from "./setup-guide";
 import {
+  PendingExpenses,
+  RecurringPlan,
+  type RecurringState,
+} from "./recurring";
+import {
   money,
   splitName,
   today,
@@ -261,6 +266,10 @@ export function Planner({
   const [data, setData] = useState<Month | null>(null),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const [recurring, setRecurring] = useState<RecurringState | null>(null);
+  const [recurringError, setRecurringError] = useState("");
+  const [recurringRun, setRecurringRun] = useState(0);
+  const [processingRecurring, setProcessingRecurring] = useState(true);
   const [purchase, setPurchase] = useState<Purchase | "new" | null>(null);
   const [entry, setEntry] = useState<EntryEditor | null>(null);
   const [quick, setQuick] = useState(false),
@@ -312,6 +321,28 @@ export function Planner({
   const [exporting, setExporting] = useState(false);
   useEffect(() => {
     let active = true;
+    setRecurringError("");
+    // Process first so this month's report includes any newly posted purchases.
+    api<RecurringState>("recurring/process", "POST")
+      .then((value) => {
+        if (active) setRecurring(value);
+      })
+      .catch((e) => {
+        if (active) {
+          setRecurring(null);
+          setRecurringError(e.message);
+        }
+      })
+      .finally(() => {
+        if (active) setProcessingRecurring(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, recurringRun]);
+  useEffect(() => {
+    if (processingRecurring) return;
+    let active = true;
     setError("");
     api<Month>("months/" + month)
       .then((value) => {
@@ -326,7 +357,7 @@ export function Planner({
     return () => {
       active = false;
     };
-  }, [month, refresh, api]);
+  }, [month, refresh, api, processingRecurring]);
   function navigate(to: Tab) {
     setTab(to);
     setPurchase(null);
@@ -345,6 +376,15 @@ export function Planner({
       setTab("Activity");
     }
     setRefresh((r) => r + 1);
+  }
+  function reloadRecurring() {
+    setRecurring(null);
+    setProcessingRecurring(true);
+    setRecurringRun((run) => run + 1);
+  }
+  function recurringSaved(message: string) {
+    reloadRecurring();
+    saved(message);
   }
   async function download() {
     setExporting(true);
@@ -437,6 +477,12 @@ export function Planner({
           </div>
         )}
         {notice && <p role="status">{notice}</p>}
+        {data && recurringError && (
+          <p role="alert">
+            Recurring expenses could not be loaded. {recurringError}{" "}
+            <button onClick={reloadRecurring}>Retry recurring expenses</button>
+          </p>
+        )}
         {!data && !error && <p role="status">Loading household…</p>}
         {data && (
           <>
@@ -536,6 +582,14 @@ export function Planner({
                   )}
                 {tab === "Overview" && (
                   <>
+                    {recurring && (
+                      <PendingExpenses
+                        state={recurring}
+                        data={data}
+                        api={api}
+                        onSaved={recurringSaved}
+                      />
+                    )}
                     {!data.plan && (
                       <p className="callout">
                         This month has no saved budget.{" "}
@@ -557,6 +611,14 @@ export function Planner({
                     api={api}
                     onSaved={saved}
                     month={month}
+                  />
+                )}
+                {tab === "Plan" && recurring && (
+                  <RecurringPlan
+                    state={recurring}
+                    data={data}
+                    api={api}
+                    onSaved={recurringSaved}
                   />
                 )}
                 {tab === "Plan" && data.plan_history.length > 0 && (

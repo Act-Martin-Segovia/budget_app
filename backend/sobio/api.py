@@ -450,20 +450,99 @@ async def save_purchase(purchase_id: UUID, purchase: Purchase, rpc: Scope):
     splits = purchase.splits
     if purchase.category is not None or not splits:
         raise HTTPException(422, "Choose a category or supply a breakdown")
+    return await rpc(
+        "save_allocated_purchase",
+        purchase_id=str(purchase_id),
+        allocations=checked_allocations(purchase.purchase_amount, splits),
+        **body,
+    )
+
+
+def checked_allocations(amount: str, splits: list[PurchaseSplit]) -> list[dict]:
     if (
-        len({s.split_id for s in splits}) != len(splits)
+        not splits
+        or len({s.split_id for s in splits}) != len(splits)
         or any(Decimal(s.amount) <= 0 for s in splits)
-        or sum((Decimal(s.amount) for s in splits), Decimal(0)) != Decimal(purchase.purchase_amount)
+        or sum((Decimal(s.amount) for s in splits), Decimal(0)) != Decimal(amount)
     ):
         raise HTTPException(
             422, "Use distinct allocation IDs and positive amounts totaling the purchase"
         )
-    return await rpc(
-        "save_allocated_purchase",
-        purchase_id=str(purchase_id),
-        allocations=[s.model_dump(mode="json") for s in splits],
-        **body,
-    )
+    return [s.model_dump(mode="json") for s in splits]
+
+
+class RecurringDetails(Version):
+    description: str = Field(min_length=1, max_length=160)
+    expense_amount: Money
+    paid_with: UUID
+    parts: list[PurchaseSplit]
+
+    def rpc_payload(self) -> dict:
+        return {
+            **self.model_dump(mode="json", exclude={"parts"}),
+            "parts": checked_allocations(self.expense_amount, self.parts),
+        }
+
+
+class RecurringRule(RecurringDetails):
+    start_date: date
+    cadence: Literal["weekly", "monthly"]
+    monthly_day: int | None = Field(default=None, ge=1, le=31, strict=True)
+    posting_mode: Literal["automatic", "confirmation"]
+
+
+class RecurringTimezone(Command):
+    zone: str = Field(min_length=1, max_length=128)
+
+
+class RecurringStatus(Version):
+    new_status: Literal["active", "paused", "ended"]
+
+
+class RecurringLink(Version):
+    scheduled_date: date
+    existing_purchase: UUID
+
+
+class RecurringResolution(Version):
+    action: Literal["confirm", "skip", "link"]
+    existing_purchase: UUID | None = None
+
+
+@app.post("/api/recurring/process")
+async def process_recurring(rpc: Scope):
+    return await rpc("process_recurring")
+
+
+@app.put("/api/recurring/timezone")
+async def set_recurring_timezone(command: RecurringTimezone, rpc: Scope):
+    await rpc("set_recurring_timezone", zone=command.zone)
+    return {"saved": True}
+
+
+@app.put("/api/recurring/rules/{rule}")
+async def save_recurring_rule(rule: UUID, command: RecurringRule, rpc: Scope):
+    return await rpc("save_recurring_rule", rule=str(rule), **command.rpc_payload())
+
+
+@app.put("/api/recurring/rules/{rule}/status")
+async def set_recurring_status(rule: UUID, command: RecurringStatus, rpc: Scope):
+    return await rpc("set_recurring_status", rule=str(rule), **command.model_dump())
+
+
+@app.post("/api/recurring/rules/{rule}/link")
+async def link_next_recurring(rule: UUID, command: RecurringLink, rpc: Scope):
+    return await rpc("link_next_recurring", rule=str(rule), **command.model_dump(mode="json"))
+
+
+@app.put("/api/recurring/occurrences/{occurrence}")
+async def edit_recurring_occurrence(occurrence: UUID, command: RecurringDetails, rpc: Scope):
+    return await rpc("resolve_recurring", occurrence=str(occurrence), action="edit", **command.rpc_payload())
+
+
+@app.post("/api/recurring/occurrences/{occurrence}/resolve")
+async def resolve_recurring(occurrence: UUID, command: RecurringResolution, rpc: Scope):
+    return await rpc("resolve_recurring", occurrence=str(occurrence), **command.model_dump(mode="json"))
 
 
 @app.post("/api/purchases/{purchase_id}/void")

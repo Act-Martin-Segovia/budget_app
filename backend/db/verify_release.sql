@@ -1,4 +1,4 @@
--- Read-only post-migration checks for the first private release.
+-- Read-only post-migration checks for the private release and recurring upgrade.
 \set ON_ERROR_STOP on
 BEGIN READ ONLY;
 DO $$
@@ -9,6 +9,11 @@ DECLARE
         'set_guide','void_purchase'];
     actual text[];
 BEGIN
+    IF to_regclass('sobio.recurring_rules') IS NOT NULL THEN
+        SELECT array_agg(name ORDER BY name COLLATE "C") INTO expected
+        FROM unnest(expected || ARRAY['link_next_recurring','process_recurring','resolve_recurring','save_recurring_rule',
+            'set_recurring_status','set_recurring_timezone']) AS names(name);
+    END IF;
     SELECT array_agg(proname::text ORDER BY proname::text COLLATE "C") INTO actual
         FROM pg_proc WHERE pronamespace='sobio_api'::regnamespace;
     IF actual IS DISTINCT FROM expected OR EXISTS (

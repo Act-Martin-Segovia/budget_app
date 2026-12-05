@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryFile
 from threading import Barrier
@@ -289,6 +290,95 @@ def main() -> None:
                     "PASS concurrent split credit cap and idempotent replay through PostgREST",
                     flush=True,
                 )
+
+                def recurring(operation, payload=None, **overrides):
+                    return supabase.post(
+                        "/rest/v1/rpc/" + operation,
+                        headers={**rpc_headers, **overrides},
+                        json={"target_household": household, **(payload or {})},
+                    )
+
+                assert recurring("process_recurring", Authorization="Bearer " + outsider).status_code == 403
+                assert recurring("process_recurring", Authorization="Bearer invalid").status_code in (401, 403)
+                scheduled = recurring("process_recurring").json()["today"]
+                month = scheduled[:7]
+                api_headers = {"Authorization": "Bearer " + token}
+                with httpx.Client(base_url=api_url, headers=api_headers, trust_env=False) as api:
+                    before = api.get("/api/months/" + month).json()
+                    rule = {
+                        "rule": str(uuid4()),
+                        "expected_version": 0,
+                        "description": "Concurrent recurring split",
+                        "expense_amount": "500.00",
+                        "paid_with": purchase_command["paid_with"],
+                        "parts": purchase_command["allocations"],
+                        "start_date": scheduled,
+                        "cadence": "weekly",
+                        "monthly_day": None,
+                        "posting_mode": "automatic",
+                    }
+                    denied = recurring("save_recurring_rule", rule, Authorization="Bearer " + outsider)
+                    assert denied.status_code == 403
+                    invalid = recurring("save_recurring_rule", rule | {"expense_amount": "500.01"})
+                    assert invalid.status_code == 400
+                    recurring("save_recurring_rule", rule).raise_for_status()
+                    barrier = Barrier(2)
+
+                    def run_recurring(_):
+                        barrier.wait(timeout=5)
+                        return recurring("process_recurring")
+
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        for result in pool.map(run_recurring, range(2)):
+                            result.raise_for_status()
+                    api.post("/api/recurring/process").raise_for_status()
+                    after = api.get("/api/months/" + month).json()
+                    recorded = [
+                        p for p in after["purchases"] if p["merchant"] == rule["description"]
+                    ]
+                    assert len(recorded) == 1 and recorded[0]["purchased_on"] == scheduled
+                    assert Decimal(after["spent"]) - Decimal(before["spent"]) == 500
+
+                    def by_id(data, collection, amount):
+                        return {item["id"]: Decimal(item[amount]) for item in data[collection]}
+
+                    before_categories = by_id(before, "categories", "spent")
+                    after_categories = by_id(after, "categories", "spent")
+                    for part in rule["parts"]:
+                        cat = part["category_id"]
+                        assert after_categories[cat] - before_categories[cat] == Decimal(part["amount"])
+                    label = rule["paid_with"]
+                    assert by_id(after, "labels", "gross")[label] - by_id(before, "labels", "gross")[label] == 500
+                    hist = api.get(f"/api/purchases/{recorded[0]['id']}/history").json()
+                    assert len(hist) == 1 and hist[0]["version"] == 1
+
+                    pending_rule = rule | {
+                        "rule": str(uuid4()),
+                        "description": "Concurrent recurring confirmation",
+                        "posting_mode": "confirmation",
+                    }
+                    recurring("save_recurring_rule", pending_rule).raise_for_status()
+                    d = recurring("process_recurring")
+                    d.raise_for_status()
+                    item = next(o for o in d.json()["pending"] if o["rule_id"] == pending_rule["rule"])
+                    barrier = Barrier(2)
+
+                    def confirm_recurring(_):
+                        barrier.wait(timeout=5)
+                        return recurring("resolve_recurring", {
+                            "occurrence": item["id"],
+                            "action": "confirm",
+                            "expected_version": item["version"],
+                        })
+
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        versions = []
+                        for result in pool.map(confirm_recurring, range(2)):
+                            result.raise_for_status()
+                            versions.append(result.json())
+                    assert versions == [2, 2]
+                    assert len(api.get(f"/api/purchases/{item['id']}/history").json()) == 1
+                print("PASS concurrent recurring processing, direct RPC authorization, exact split totals and retry", flush=True)
             except Exception:
                 log.seek(0)
                 for line in log.read().decode().splitlines():

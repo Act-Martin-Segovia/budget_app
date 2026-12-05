@@ -386,6 +386,87 @@ try {
       .count(),
     2,
   );
+  await button("Plan").click();
+  const recurring = page.locator("#recurring");
+  await recurring
+    .getByLabel("Timezone", { exact: true })
+    .fill("America/Regina");
+  await button("Save timezone").click();
+  await shown("Household timezone saved.");
+  await button("Add recurring expense").click();
+  const scheduledDate = await label("Start date").inputValue();
+  await label("Description or merchant").fill("Weekly review fixture");
+  await label("Amount").fill("10.00");
+  await label("Category").selectOption({ label: "Groceries" });
+  await label("Paid with").selectOption({ label: "RBC Visa · credit" });
+  await label("Frequency").selectOption("weekly");
+  await button("Save recurring rule").click();
+  await shown("Recurring rule saved.");
+  await button("Overview").click();
+  await shown("Recurring expenses to review");
+  await button("Edit pending expense").click();
+  await label("Amount").fill("12.50");
+  await button("Save pending details").click();
+  await shown("Pending expense updated.");
+  await button("Confirm").click();
+  await shown("Recurring expense posted.");
+  await page.reload();
+  await shown("Test household");
+  assert.equal(await button("Confirm").count(), 0);
+  await label("Month").fill(scheduledDate.slice(0, 7));
+  await button("Activity").click();
+  const recurringPurchase = purchases
+    .locator("article")
+    .filter({ hasText: "Weekly review fixture" });
+  await recurringPurchase.waitFor();
+  assert.equal(await recurringPurchase.count(), 1);
+  assert.match(await recurringPurchase.innerText(), /\$12\.50/);
+  await button("Plan").click();
+  const recurringRule = recurring
+    .locator("article")
+    .filter({ hasText: "Weekly review fixture" });
+  assert.match(await recurringRule.innerText(), /\$10\.00/);
+  await recurringRule
+    .getByRole("button", { name: "Pause", exact: true })
+    .click();
+  await shown("Recurring rule status updated.");
+  await recurringRule
+    .getByRole("button", { name: "Resume", exact: true })
+    .click();
+  await shown("Recurring rule status updated.");
+  await recurringRule
+    .getByRole("button", { name: "End rule", exact: true })
+    .click();
+  await shown("Recurring rule status updated.");
+  await recurringRule.getByText(/Ended/).waitFor();
+  await button("Report").click();
+  const recurringDownload = page.waitForEvent("download");
+  await button("Export household data").click();
+  const recurringBackup = JSON.parse(
+    await readFile(await (await recurringDownload).path(), "utf8"),
+  );
+  assert.equal(recurringBackup.format, "sobio-personal-v4");
+  assert.equal(recurringBackup.recurring_timezone, "America/Regina");
+  const exportedRule = recurringBackup.recurring_rules.find(
+    (rule) => rule.merchant === "Weekly review fixture",
+  );
+  assert.equal(exportedRule.status, "ended");
+  const [exportedOccurrence] = recurringBackup.recurring_occurrences.filter(
+    (occurrence) => occurrence.rule_id === exportedRule.id,
+  );
+  assert.equal(exportedOccurrence.resolution, "confirm");
+  const matchingPurchases = recurringBackup.purchases.filter(
+    (purchase) => purchase.id === exportedOccurrence.purchase_id,
+  );
+  assert.equal(matchingPurchases.length, 1);
+  assert.equal(
+    matchingPurchases[0].version,
+    exportedOccurrence.purchase_version,
+  );
+  assert.equal(matchingPurchases[0].amount, "12.50");
+  console.log(
+    "PASS mobile recurring setup, pending edit, confirm, refresh, pause, resume, end and export",
+  );
   await button("Sign out").click();
   await button("Sign in").waitFor();
   console.log(

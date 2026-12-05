@@ -143,3 +143,45 @@ class SplitCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [s["amount"] for s in rpc.await_args.kwargs["allocations"]], ["0.10", "0.20"]
         )
+
+
+class RecurringCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_recurring_rule_and_pending_use_exact_split_validation(self):
+        from unittest.mock import AsyncMock
+        from uuid import uuid4
+
+        from fastapi import HTTPException
+        from sobio.api import RecurringDetails, RecurringRule, edit_recurring_occurrence, save_recurring_rule
+
+        rpc = AsyncMock()
+        entry = uuid4()
+        details = {
+            "expected_version": 1,
+            "description": "Subscriptions",
+            "expense_amount": "0.30",
+            "paid_with": str(uuid4()),
+            "parts": [
+                {"split_id": str(uuid4()), "category_id": str(uuid4()), "amount": amount}
+                for amount in ("0.10", "0.20")
+            ],
+        }
+        schedule = {
+            "start_date": "2026-12-04",
+            "cadence": "monthly",
+            "monthly_day": 31,
+            "posting_mode": "automatic",
+        }
+        await save_recurring_rule(entry, RecurringRule(**details, **schedule), rpc)
+        rpc.assert_awaited_once_with(
+            "save_recurring_rule", rule=str(entry), **(details | {"parts": [
+                part | {"subcategory_id": None} for part in details["parts"]
+            ]}), **schedule,
+        )
+        rpc.reset_mock()
+        for amount in ("0.29", "0.00"):
+            with self.subTest(amount=amount), self.assertRaises(HTTPException) as error:
+                await edit_recurring_occurrence(entry, RecurringDetails(
+                    **(details | {"expense_amount": amount}),
+                ), rpc)
+            self.assertEqual(error.exception.status_code, 422)
+        rpc.assert_not_awaited()
